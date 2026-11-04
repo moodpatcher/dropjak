@@ -740,6 +740,32 @@ class ResolutionTests(unittest.TestCase):
                 instance.resolve_services(
                     agent.validate_config(base_config())["services"])
 
+    def test_unresolvable_target_can_be_skipped_on_startup(self) -> None:
+        class PartlyBroken:
+            def __call__(self, host, port, family=0, socktype=0):
+                if host == "web":
+                    raise socket.gaierror("nope")
+                return [(socket.AF_INET, socket.SOCK_STREAM, 6, "",
+                         ("172.30.0.5", port))]
+
+        config = base_config()
+        config["services"].append({
+            "id": "web", "label": "Web", "proto": "tcp",
+            "tunnel_port": 41002, "target": "web:80", "enabled": True,
+        })
+        runner = FakeRunner(subnets={"eth1": ("172.30.0.2", 24)})
+        logs = []
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = make_agent(config, runner, tmp, PartlyBroken(),
+                                  logs=logs)
+            entries, ifaces = instance.resolve_services(
+                agent.validate_config(config)["services"],
+                skip_unresolvable=True)
+        self.assertEqual([entry["id"] for entry in entries], ["mc"])
+        self.assertEqual(ifaces, ["eth1"])
+        self.assertIn(("warning", "service_unavailable"),
+                      [(level, event) for level, event, _ in logs])
+
     def test_disabled_services_are_not_resolved(self) -> None:
         config = base_config()
         config["services"][0]["enabled"] = False

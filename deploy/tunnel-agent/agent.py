@@ -595,6 +595,7 @@ class Agent:
         self._sync_ips: list[str] = []
         self._internal_ifaces: list[str] = []
         self._services: list[dict] = []
+        self._applied = 0
 
     @property
     def wireguard(self) -> dict:
@@ -756,14 +757,20 @@ class Agent:
                 f"on {dev}"
             )
 
-    def resolve_services(self, services: list[dict]) -> tuple[list[dict],
-                                                               list[str]]:
+    def resolve_services(self, services: list[dict], *,
+                         skip_unresolvable: bool = False
+                         ) -> tuple[list[dict], list[str]]:
         """Resolve targets and pick each service's bridge interface.
 
         Every target must fall inside one attached bridge subnet; the target
         address itself decides the interface, so services may live on several
         networks at once. A target outside every attached subnet fails the
         whole sync, keeping the last good ruleset.
+
+        With ``skip_unresolvable`` (startup only) a target whose name does not
+        resolve is left out with a warning instead of failing the ruleset: a
+        service that is still starting must not keep the tunnel and every
+        other service down. The next sync adds it once it resolves.
         """
         entries: list[dict] = []
         ifaces: set[str] = set()
@@ -771,8 +778,16 @@ class Agent:
             if not svc["enabled"]:
                 continue
             host, port = _split_target(svc["target"])
-            ip = self._resolve_ipv4(host, port, socket.SOCK_STREAM,
-                                    f"service {svc['id']}")
+            try:
+                ip = self._resolve_ipv4(host, port, socket.SOCK_STREAM,
+                                        f"service {svc['id']}")
+            except ApplyError as exc:
+                if not skip_unresolvable:
+                    raise
+                self.log("warning", "service_unavailable",
+                         service=svc["id"], target=svc["target"],
+                         detail=str(exc)[:300])
+                continue
             dev = self.detect_interface(ip)
             self.check_target(svc["id"], ip, dev)
             ifaces.add(dev)
@@ -783,13 +798,16 @@ class Agent:
         self._internal_ifaces = ordered_ifaces
         return entries, ordered_ifaces
 
-    def apply_services(self, services: list[dict]) -> str:
+    def apply_services(self, services: list[dict], *,
+                       skip_unresolvable: bool = False) -> str:
         """Resolve, render and atomically load the complete ruleset."""
-        entries, ifaces = self.resolve_services(services)
+        entries, ifaces = self.resolve_services(
+            services, skip_unresolvable=skip_unresolvable)
         rules = render_ruleset(self.config, entries, self._endpoint_ips,
                                ifaces, self._sync_ips, _resolver_ips())
         self.run(["nft", "-f", "-"], stdin=rules)
         self._services = [dict(s) for s in services if s["enabled"]]
+        self._applied = len(entries)
         return rules
 
     def _with_secret_file(self, secret: str, action) -> None:
@@ -1045,6 +1063,7 @@ class Agent:
                 self.log("warning", "state_save_failed",
                          error=type(exc).__name__)
             self.log("info", "sync_ok", services=len(self._services),
+                     applied=self._applied,
                      internal_ifaces=self._internal_ifaces)
             return True
         except Exception as exc:
@@ -1066,10 +1085,10 @@ class Agent:
         if services is None:
             services = self.config["services"]
             source = "config"
-        self.apply_services(services)
+        self.apply_services(services, skip_unresolvable=True)
         self.bring_up_tunnel()
         self.log("info", "startup", source=source, identity=identity,
-                 services=len(self._services),
+                 services=len(self._services), applied=self._applied,
                  internal_ifaces=self._internal_ifaces,
                  endpoint=f"{self.wireguard['endpoint_host']}:"
                           f"{self.wireguard['endpoint_port']}")
