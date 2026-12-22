@@ -497,7 +497,7 @@
 
   /* admin */
   .admin-layout{display:flex;height:100%;min-height:0}
-  .admin-nav{flex:0 0 clamp(152px,11vw,224px);border-right:1px solid var(--line);padding:clamp(10px,.9vw,18px) clamp(6px,.6vw,10px);display:flex;flex-direction:column;gap:4px;background:var(--soft)}
+  .admin-nav{flex:0 0 clamp(185px,12vw,240px);border-right:1px solid var(--line);padding:clamp(10px,.9vw,18px) clamp(6px,.6vw,10px);display:flex;flex-direction:column;gap:4px;background:var(--soft)}
   .admin-nav button{width:100%;text-align:left;padding:clamp(9px,.7vw,12px) clamp(10px,.8vw,14px);font-size:clamp(12.5px,.85vw,13.5px);color:#555;background:transparent;border:1px solid transparent;border-radius:7px}
   .admin-nav button:hover{background:#fff;color:var(--ink)}
   .admin-nav button.active{background:#fff;color:var(--ink);border-color:var(--line)}
@@ -514,11 +514,13 @@
   .update-meta{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:0;font-size:12.5px}
   .update-meta dt{color:var(--muted)}
   .update-meta dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-  .update-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .update-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:16px}
+  .update-actions button{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+  .update-card .admin-flash{margin:12px 0 0}
   .update-actions .spacer{margin-left:auto}
-  .update-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:0 0 14px;padding:0;list-style:none}
-  .update-step{padding:9px 11px;background:var(--card);border:1px solid var(--line);border-radius:8px;font-size:12px;color:var(--muted)}
-  .update-step b{display:block;margin-bottom:2px;font-size:12.5px;color:var(--ink)}
+  .update-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:14px 0 0;padding:0;list-style:none}
+  .update-step{padding:10px 12px;background:var(--card);border:1px solid var(--line);border-radius:8px;font-size:12px;line-height:1.45;color:var(--muted)}
+  .update-step b{display:block;margin-bottom:4px;font-size:12.5px;line-height:1.35;color:var(--ink)}
   .update-step.current{border-color:var(--blue-line);background:var(--blue-bg);color:var(--blue)}
   .update-step.current b{color:var(--blue)}
   .update-step.done{border-color:var(--green-line);background:var(--green-bg);color:var(--green)}
@@ -534,6 +536,7 @@
   .update-spinner{display:inline-block;width:13px;height:13px;border:2px solid var(--line-strong);border-top-color:var(--blue);border-radius:50%;animation:update-spin .8s linear infinite;vertical-align:-2px}
   @keyframes update-spin{to{transform:rotate(360deg)}}
   .admin-nav button{position:relative}
+  .admin-nav button[data-admin="update"]{padding-right:24px}
   .admin-update-badge{position:absolute;right:8px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 2px var(--soft)}
   .admin-update-badge.busy{background:var(--amber);animation:update-pulse 1.4s ease-in-out infinite}
   @keyframes update-pulse{0%,100%{opacity:1}50%{opacity:.35}}
