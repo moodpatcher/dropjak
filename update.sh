@@ -11,13 +11,17 @@
 # /root/dropjak-backups, so the working tree stays clean.
 #
 # Usage:
-#   sudo ./update.sh [--yes] [--dry-run] [--backup-only]
+#   sudo ./update.sh [--yes] [--dry-run] [--backup-only] [--deploy]
 #
 #   --yes          do not ask for confirmation
 #   --dry-run      print the commands and the backup paths, change nothing;
 #                  works without root (also: -n)
 #   --backup-only  back up, write the manifest and tag the image, but do not
 #                  pull (restore.sh uses it for its safety backup)
+#   --deploy       after the pull, run the careful Compose deployment
+#                  (deploy/hv rebuild: preflight, build, health wait and
+#                  rollback). The rebuild continues detached in the
+#                  background; the script prints the log path. Compose only.
 #   -h, --help     show this help
 #
 # Environment:
@@ -38,6 +42,7 @@ PRE_UPDATE_KEEP="${HV_PRE_UPDATE_KEEP:-3}"
 ASSUME_YES=0
 DRY_RUN=0
 BACKUP_ONLY=0
+DEPLOY=0
 
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 info() { printf '[dropjak] %s\n' "$*"; }
@@ -54,13 +59,16 @@ run() {
 
 usage() {
   cat <<'EOF'
-Usage: sudo ./update.sh [--yes] [--dry-run] [--backup-only]
+Usage: sudo ./update.sh [--yes] [--dry-run] [--backup-only] [--deploy]
 
   --yes          do not ask for confirmation
   --dry-run      print the commands and the backup paths, change nothing
                  (also: -n); works without root
   --backup-only  back up, write the manifest and tag the image, but do not
                  pull (restore.sh uses this for its safety backup)
+  --deploy       after the pull, run the careful Compose deployment
+                 (deploy/hv rebuild). The rebuild continues detached in
+                 the background and prints the log path. Compose only.
   -h, --help     this help
 
 The script backs up the configuration and the runtime state to
@@ -70,12 +78,12 @@ timestamp, deployment style, compose image and image ID, archive names),
 tags the current Compose image as dropjak:pre-update-<timestamp> (an update
 keeps the newest 3 pre-update tags; HV_PRE_UPDATE_KEEP changes that) and
 then runs `git pull --ff-only` in the checkout it runs from. The backup never
-goes into the repository. After a successful pull it only prints the commands
+goes into the repository. Without --deploy it only prints the commands
 needed for the deployment to take effect. ./restore.sh returns to the state
 recorded in a manifest.
 
-HV_BACKUPS overrides the backup directory. The script itself never runs
-the rebuild or reinstall step.
+HV_BACKUPS overrides the backup directory. Without --deploy the script
+never runs the rebuild or reinstall step.
 EOF
 }
 
@@ -86,15 +94,23 @@ while [[ $# -gt 0 ]]; do
     --yes)        ASSUME_YES=1; shift ;;
     --dry-run|-n) DRY_RUN=1; shift ;;
     --backup-only) BACKUP_ONLY=1; shift ;;
+    --deploy)     DEPLOY=1; shift ;;
     -h|--help)    usage; exit 0 ;;
     *)            die "unknown option: $1 (see: --help)" ;;
   esac
 done
 
+[[ $BACKUP_ONLY -eq 0 || $DEPLOY -eq 0 ]] \
+  || die "--backup-only and --deploy cannot be combined"
+
 # The dry run is read-only and must work without root.
 if [[ $DRY_RUN -eq 0 && "$(id -u)" -ne 0 ]]; then
   die "this script must be run as root: sudo ./update.sh"
 fi
+
+# An SSH disconnect must not interrupt the backup or the pull. The
+# deployment step (--deploy) detaches itself in addition to this.
+trap '' HUP
 
 SCRIPT_DIR="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" >/dev/null 2>&1 && pwd)" \
   || die "cannot determine the script's directory"
@@ -239,6 +255,19 @@ else
   Git update:              git -C "$SCRIPT_DIR" pull --ff-only
 EOF
 fi
+if [[ $DEPLOY -eq 1 && $BACKUP_ONLY -eq 0 ]]; then
+  if [[ "$STYLE" == "compose" && -x "$SCRIPT_DIR/deploy/hv" ]]; then
+    cat <<EOF
+  Deployment:              $SCRIPT_DIR/deploy/hv rebuild (after the pull)
+                           The rebuild continues detached in the background.
+EOF
+  else
+    cat <<EOF
+  Deployment:              not available for this deployment style
+                           (--deploy is Compose only; the pull still runs)
+EOF
+  fi
+fi
 if [[ $IS_GIT -eq 0 && $BACKUP_ONLY -eq 0 ]]; then
   cat <<EOF
   Note:                    $SCRIPT_DIR is not a git repository; a real run
@@ -252,6 +281,8 @@ elif [[ $ASSUME_YES -eq 0 ]]; then
   printf '\n'
   if [[ $BACKUP_ONLY -eq 1 ]]; then
     printf 'Continue with the backup? [y/N] '
+  elif [[ $DEPLOY -eq 1 ]]; then
+    printf 'Continue with the backup, the fast-forward pull and the deployment? [y/N] '
   else
     printf 'Continue with the backup and the fast-forward pull? [y/N] '
   fi
@@ -475,6 +506,15 @@ fi
 if [[ $DRY_RUN -eq 1 ]]; then
   printf '[dry-run] git -c safe.directory=%q -C %q rev-parse --short HEAD\n' \
     "$SCRIPT_DIR" "$SCRIPT_DIR"
+  if [[ $DEPLOY -eq 1 ]]; then
+    if [[ "$STYLE" == "compose" && -x "$SCRIPT_DIR/deploy/hv" ]]; then
+      printf '[dry-run] %s rebuild' "$SCRIPT_DIR/deploy/hv"
+      [[ $ASSUME_YES -eq 1 ]] && printf ' --yes'
+      printf '\n'
+    else
+      printf '[dry-run] --deploy is Compose only; no deployment command\n'
+    fi
+  fi
   info "dry run: nothing was changed"
   exit 0
 fi
@@ -482,6 +522,27 @@ fi
 after="$(git -c "safe.directory=$SCRIPT_DIR" -C "$SCRIPT_DIR" \
   rev-parse --short HEAD 2>/dev/null || true)"
 info "commit after pull: ${after:-unknown}"
+
+# ---------------------------------------------------------------- deploy
+
+if [[ $DEPLOY -eq 1 ]]; then
+  if [[ "$STYLE" == "compose" && -x "$SCRIPT_DIR/deploy/hv" ]]; then
+    deploy_args=(rebuild)
+    [[ $ASSUME_YES -eq 0 ]] || deploy_args+=(--yes)
+    info "deploying with the careful rebuild (preflight, health wait, rollback)"
+    if ! "$SCRIPT_DIR/deploy/hv" "${deploy_args[@]}"; then
+      warn "the deployment command failed; the checkout is updated but the running image may be unchanged"
+      warn "manifest: $MANIFEST"
+      exit 1
+    fi
+    info "deployment step returned; the rebuild continues detached in the background"
+    info "check the result: sudo $SCRIPT_DIR/deploy/hv status"
+    info "to go back to the state before this update: sudo $SCRIPT_DIR/restore.sh"
+    info "  (manifest: $MANIFEST)"
+    exit 0
+  fi
+  warn "--deploy is available for Docker Compose only; the pull was applied, nothing was rebuilt"
+fi
 
 # ---------------------------------------------------------------- follow-up
 

@@ -12,17 +12,20 @@ from __future__ import annotations
 import io
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
 import tarfile
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 START = ROOT / "start.sh"
 STOP = ROOT / "stop.sh"
+HV = ROOT / "deploy" / "hv"
 RESTORE = ROOT / "restore.sh"
 UPDATE = ROOT / "update.sh"
 
@@ -123,7 +126,8 @@ class OpsBase(unittest.TestCase):
                    script: Path | None = None) -> subprocess.CompletedProcess:
         environment = os.environ.copy()
         for key in ("SSH_CONNECTION", "COMPOSE_PROFILES", "HV_PROXY",
-                    "HV_PROXY_KEY", "PORT", "STUB_NO_IMAGE", "STUB_TAGS"):
+                    "HV_PROXY_KEY", "PORT", "STUB_NO_IMAGE", "STUB_TAGS",
+                    "HV_REBUILD_LOG_DIR"):
             environment.pop(key, None)
         environment.update({
             "PATH": f"{self.bin}:{environment.get('PATH', '/usr/bin:/bin')}",
@@ -529,6 +533,118 @@ class RestoreScriptTests(OpsBase):
         for line in text.splitlines():
             if re.search(r"\brm\b", line):
                 self.assertNotIn("BACKUP_DIR", line, line)
+
+
+class HvRebuildTests(OpsBase):
+    """``deploy/hv rebuild``: careful start delegation and SSH detachment."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.hvbin = self.dir / "hvbin"
+        self.hvbin.mkdir()
+        write_exec(self.hvbin / "id", """#!/bin/bash
+if [ "${1:-}" = "-u" ]; then echo 0; exit 0; fi
+exec /usr/bin/id "$@"
+""")
+        (self.checkout / "deploy").mkdir()
+        shutil.copy2(HV, self.checkout / "deploy" / "hv")
+        os.chmod(self.checkout / "deploy" / "hv", 0o755)
+        self.start_log = self.dir / "start.log"
+        write_exec(self.checkout / "start.sh", f"""#!/bin/bash
+printf '%s\\n' "$*" >> {shlex.quote(str(self.start_log))}
+exit "${{STUB_START_RC:-0}}"
+""")
+        self.logs = self.dir / "logs"
+        self.logs.mkdir()
+        env = self.checkout / ".env"
+        env.write_text("PORT=8100\n", encoding="utf-8")
+        os.chmod(env, 0o600)
+
+    def run_hv(self, *args: str,
+               env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+        environment = {
+            "PATH": f"{self.hvbin}:{self.bin}:"
+                    f"{os.environ.get('PATH', '/usr/bin:/bin')}",
+            "HV_REBUILD_LOG_DIR": str(self.logs),
+        }
+        if env:
+            environment.update(env)
+        return self.run_script("deploy/hv", *args, env=environment)
+
+    def start_calls(self) -> list[str]:
+        if not self.start_log.exists():
+            return []
+        return self.start_log.read_text(encoding="utf-8").splitlines()
+
+    def wait_for_start(self) -> None:
+        for _ in range(100):
+            if self.start_calls():
+                return
+            time.sleep(0.05)
+        self.fail("start.sh was not started")
+
+    def test_syntax_is_valid(self) -> None:
+        result = subprocess.run(["/bin/bash", "-n", str(HV)],
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_dry_run_delegates_to_start_with_build_and_rollback(self) -> None:
+        result = self.run_hv("rebuild", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.start_calls(),
+                         ["--build --rollback-on-fail --dry-run"])
+        self.assertNotIn("background", result.stdout)
+
+    def test_foreground_stays_attached_and_strips_the_flag(self) -> None:
+        result = self.run_hv("rebuild", "--foreground", "--yes")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.start_calls(),
+                         ["--build --rollback-on-fail --yes"])
+        self.assertNotIn("background", result.stdout)
+
+    def test_rebuild_detaches_by_default_with_a_log(self) -> None:
+        # No SSH_CONNECTION: sudo strips it, so detachment must not depend on
+        # it. The terminal can still disappear, and the update must finish.
+        result = self.run_hv("rebuild", "--yes")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("rebuild started in the background", result.stdout)
+        logs = list(self.logs.glob("dropjak-rebuild-*.log"))
+        self.assertEqual(len(logs), 1)
+        self.assertIn(str(logs[0]), result.stdout)
+        self.assertEqual(stat.S_IMODE(logs[0].stat().st_mode), 0o600)
+        self.wait_for_start()
+        self.assertEqual(self.start_calls(),
+                         ["--build --rollback-on-fail --yes"])
+
+    def test_rebuild_detaches_without_yes_too(self) -> None:
+        result = self.run_hv("rebuild")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("rebuild started in the background", result.stdout)
+        self.wait_for_start()
+        self.assertEqual(self.start_calls(),
+                         ["--build --rollback-on-fail --yes"])
+
+    def test_dry_run_does_not_require_root(self) -> None:
+        if os.geteuid() == 0:
+            self.skipTest("the test process is root")
+        result = self.run_script(
+            "deploy/hv", "rebuild", "--dry-run",
+            env={"HV_REBUILD_LOG_DIR": str(self.logs)},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.start_calls(),
+                         ["--build --rollback-on-fail --dry-run"])
+
+    def test_real_run_requires_root(self) -> None:
+        if os.geteuid() == 0:
+            self.skipTest("the test process is root")
+        result = self.run_script(
+            "deploy/hv", "rebuild", "--foreground",
+            env={"HV_REBUILD_LOG_DIR": str(self.logs)},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("must be run as root", result.stderr)
+        self.assertFalse(self.start_log.exists())
 
 
 class InstallerCopiesOpsScripts(unittest.TestCase):

@@ -4,6 +4,7 @@ set -euo pipefail
 
 APP=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 BACKUPS=${HV_BACKUPS:-/root/dropjak-backups}
+REBUILD_LOG_DIR=${HV_REBUILD_LOG_DIR:-/root}
 STATE_VOLUME=/var/lib/docker/volumes/dropjak-state/_data
 
 cd "$APP"
@@ -17,7 +18,13 @@ Usage: hv <command>
   restart           restart, re-reading .env
   start [args]      careful start with preflight and health wait (start.sh)
   stop [args]       graceful stop; the firewall stays loaded (stop.sh)
-  rebuild           rebuild and start (after code / services.json providing the initial rules)
+  rebuild [args]    careful rebuild with preflight, health wait and rollback
+                    (start.sh --build --rollback-on-fail). Detached by
+                    default, with its output in a log, so a dropped SSH
+                    session cannot interrupt the deployment; --foreground
+                    keeps it attached. Other arguments are passed to
+                    start.sh (--yes, --dry-run, --timeout,
+                    --skip-caddy-validate, ...).
   edit              edit .env
   services          edit services.json (initial rules/migration; then hv rebuild)
   users             list users
@@ -51,6 +58,68 @@ server_cli() {
         python3 /opt/hatarvedelem/server.py "$@"
 }
 
+# Careful rebuild: start.sh does the preflight, the host-network build, the
+# health wait and the rollback. The firewall load closes host SSH, so by
+# default the run is detached with its output in a log file: neither a
+# dropped SSH session nor a closed terminal can interrupt the build or the
+# recreate. sudo may strip SSH_CONNECTION, so this does not depend on it.
+rebuild() {
+    local foreground=0 assume_yes=0 dry_run=0 arg
+    local -a passthrough=()
+
+    for arg in "$@"; do
+        case "$arg" in
+            --foreground|-f) foreground=1 ;;
+            --yes|-y) assume_yes=1 ;;
+            --dry-run|-n) dry_run=1; passthrough+=("--dry-run") ;;
+            *) passthrough+=("$arg") ;;
+        esac
+    done
+
+    [ -x "$APP/start.sh" ] || {
+        echo "ERROR: start.sh is missing or not executable in $APP" >&2
+        exit 1
+    }
+
+    if [ "$dry_run" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
+        echo "ERROR: hv rebuild must be run as root: sudo $0 rebuild" >&2
+        exit 1
+    fi
+
+    if [ "$foreground" -eq 0 ] && [ "$dry_run" -eq 0 ]; then
+        local log ts
+        ts=$(date +%Y%m%d-%H%M%S)
+        log="${REBUILD_LOG_DIR%/}/dropjak-rebuild-${ts}-$$.log"
+        install -m 0600 /dev/null "$log" 2>/dev/null || {
+            echo "ERROR: cannot create the log file: $log" >&2
+            exit 1
+        }
+        # start.sh ignores SIGHUP and its children inherit that. setsid also
+        # detaches from the controlling terminal, so the deployment keeps
+        # running when the SSH connection (or any terminal) goes away.
+        if command -v setsid >/dev/null 2>&1; then
+            setsid nohup "$APP/start.sh" --build --rollback-on-fail --yes \
+                ${passthrough[@]+"${passthrough[@]}"} >"$log" 2>&1 </dev/null &
+        else
+            nohup "$APP/start.sh" --build --rollback-on-fail --yes \
+                ${passthrough[@]+"${passthrough[@]}"} >"$log" 2>&1 </dev/null &
+        fi
+        printf '\n[dropjak] rebuild started in the background.\n'
+        printf '[dropjak] log:     %s\n' "$log"
+        printf '[dropjak] follow:  tail -f %s\n' "$log"
+        printf '[dropjak] status:  sudo %s status\n' "$APP/deploy/hv"
+        printf '[dropjak] If you are connected over SSH, the new rules may close the\n'
+        printf '[dropjak] session. The deployment continues; reconnect via the portal\n'
+        printf '[dropjak] (port %s) and re-authorize TCP 22.\n' "$(portal_port)"
+        return 0
+    fi
+
+    local -a start_args=(--build --rollback-on-fail)
+    [ "$assume_yes" -eq 0 ] || start_args+=(--yes)
+    exec "$APP/start.sh" "${start_args[@]}" \
+        ${passthrough[@]+"${passthrough[@]}"}
+}
+
 case "${1:-}" in
     status)
         docker compose ps
@@ -78,10 +147,8 @@ case "${1:-}" in
         exec "$APP/$command.sh" "$@"
         ;;
     rebuild)
-        # The fail-closed forward chain blocks the build container's egress,
-        # and Compose cannot grant BuildKit the network.host entitlement.
-        DOCKER_BUILDKIT=0 docker build --network host -t dropjak:2 . || exit 1
-        docker compose up -d --force-recreate
+        shift
+        rebuild "$@"
         ;;
     edit)
         editor=${EDITOR:-}

@@ -97,24 +97,37 @@ Optional HTTPS proxy: set `HV_PROXY=1` and `COMPOSE_PROFILES=proxy`, then run
 
 ## Updating
 
-In the checkout, in two steps:
+In the checkout, in one step (Docker Compose):
+
+```bash
+sudo ./update.sh --deploy --yes   # backup, pull, careful rebuild
+```
+
+Or in two steps, if you prefer to review the pull first:
 
 ```bash
 sudo ./update.sh --yes      # backup, then git pull --ff-only
-sudo ./deploy/hv rebuild    # rebuild the image and recreate the containers
+sudo ./deploy/hv rebuild    # preflight, build, health wait, rollback
 ```
 
-`update.sh` deliberately does not deploy: it only makes a backup and pulls the
-code. `deploy/hv rebuild` is the step that applies it (it runs
-`DOCKER_BUILDKIT=0 docker build --network host -t dropjak:2 .` and
-`docker compose up -d --force-recreate`).
+`update.sh` backs up the configuration and state and pulls the code;
+`--deploy` additionally runs `deploy/hv rebuild`. Without `--deploy` it only
+prints the deployment command. `deploy/hv rebuild` runs the same careful
+start as `start.sh` (preflight, host-network build, health wait,
+`--rollback-on-fail`), instead of a bare `docker compose up`.
 
-> **Run the rebuild from the provider console, not over SSH.** The recreate
-> flushes the dynamic nftables sets, `allowed_input_tcp` included, so host SSH
-> closes in the middle of the command. A rebuild started from an SSH session
-> dies with the connection and can leave the stack half-recreated while the
-> fail-closed table is still loaded. After the rebuild, sign in on the portal
-> and re-authorize SSH (an explicit TCP 22 host rule is still required).
+> **SSH updates.** The recreate flushes the dynamic nftables sets,
+> `allowed_input_tcp` included, so host SSH closes when the new rules load.
+> `deploy/hv rebuild` runs detached by default (under `setsid`/`nohup`) and
+> writes its output to `/root/dropjak-rebuild-<timestamp>-<pid>.log`; neither
+> a dropped SSH session nor a closed terminal interrupts the build or the
+> recreate. This does not depend on `SSH_CONNECTION`, which `sudo` may strip.
+> After the rules load, sign in on the portal and re-authorize SSH (an
+> explicit TCP 22 host rule is still required). `--foreground` keeps the
+> rebuild attached for debugging. If the deployment fails, the pre-update
+> image is restored automatically; for the full state rollback use
+> `restore.sh`. Keeping the provider console available is still recommended
+> for a first upgrade.
 
 To go back, `./restore.sh` lists the backups (`.manifest` files in
 `/root/dropjak-backups`) and returns the checkout, the state and the previous

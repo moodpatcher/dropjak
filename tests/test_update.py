@@ -180,6 +180,16 @@ class UpdateManifestTests(unittest.TestCase):
             "services:\n  dropjak:\n    image: dropjak:2\n", encoding="utf-8")
         (self.checkout / "VERSION").write_text("1.2.3\n", encoding="utf-8")
         (self.checkout / ".gitignore").write_text(".env\n", encoding="utf-8")
+        deploy = self.checkout / "deploy"
+        deploy.mkdir()
+        hv = deploy / "hv"
+        hv.write_text(
+            "#!/bin/bash\n"
+            'printf "deploy %s\\n" "$*" >> "$STUB_LOG"\n'
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        os.chmod(hv, 0o755)
         env = self.checkout / ".env"
         env.write_text("PORT=8100\n", encoding="utf-8")
         os.chmod(env, 0o600)
@@ -309,6 +319,38 @@ class UpdateManifestTests(unittest.TestCase):
         # Four old tags listed; the newest three are kept.
         self.assertEqual(rmis, ["rmi dropjak:pre-update-20261001-101010"])
         self.assertIn("restore.sh", result.stdout)
+
+
+    def test_deploy_dry_run_prints_the_careful_rebuild(self) -> None:
+        result = self.run_update("--dry-run", "--deploy", "--yes")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(
+            f"[dry-run] {self.checkout}/deploy/hv rebuild --yes",
+            result.stdout,
+        )
+        self.assertFalse(self.backups.exists())
+
+    def test_deploy_and_backup_only_are_exclusive(self) -> None:
+        result = self.run_update("--dry-run", "--backup-only", "--deploy")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("cannot be combined", result.stderr)
+
+    def test_deploy_invokes_hv_after_the_pull(self) -> None:
+        self.skip_if_host_state()
+        origin = self.dir / "origin.git"
+        subprocess.run(["git", "clone", "-q", "--bare", str(self.checkout),
+                        str(origin)], check=True, capture_output=True,
+                       timeout=30)
+        self.git("remote", "add", "origin", str(origin))
+        self.git("fetch", "-q", "origin")
+        self.git("branch", "-q", "--set-upstream-to=origin/main", "main")
+
+        result = self.run_update("--yes", "--deploy", fake_root=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("deploy rebuild --yes",
+                      self.log.read_text(encoding="utf-8").splitlines())
+        self.assertIn("deployment step returned", result.stdout)
+        self.assertNotIn("the script did not apply it", result.stdout)
 
 
 if __name__ == "__main__":

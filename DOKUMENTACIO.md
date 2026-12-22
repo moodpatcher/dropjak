@@ -769,11 +769,14 @@ docker compose up -d
 
 `--build` should intentionally be omitted if the image is already built. The
 recreate flushes the dynamic nftables sets (`allowed_input_tcp` included), so
-it closes host SSH in the middle of the command: start it from the provider
-console, not from an SSH session that dies with the connection and can leave
-the stack half-recreated while the fail-closed table is loaded. Afterwards
-sign in on the portal and re-authorize SSH. The backups used for the 3.3.0
-installation are listed in point 2.2.
+it closes host SSH in the middle of the command. A manual
+`docker compose up -d --force-recreate` should therefore be started from the
+provider console: an SSH session that dies with the connection can leave the
+stack half-recreated while the fail-closed table is loaded. `sudo
+./deploy/hv rebuild` (and `update.sh --deploy`) runs the same recreate through
+`start.sh`, detached by default with a log file, so a dropped connection or
+terminal does not stop the deployment; afterwards sign in on the portal and
+re-authorize SSH. The backups used for the 3.3.0 installation are listed in point 2.2.
 
 #### 10.3. Native installation
 ```bash
@@ -824,9 +827,15 @@ DOCKER_BUILDKIT=0 docker build --network host -t dropjak:2 .
 docker compose up -d --force-recreate
 ```
 
-From a released version the whole step is `sudo ./update.sh --yes` (backup and
-pull, no deployment), then `sudo ./deploy/hv rebuild` from the provider
-console: the recreate closes host SSH, see section 10.2.
+From a released version the whole step is `sudo ./update.sh --deploy --yes`
+(backup, pull and the careful `deploy/hv rebuild`), or the two-step
+`sudo ./update.sh --yes` then `sudo ./deploy/hv rebuild`. The rebuild goes
+through `start.sh` (preflight, host-network build, health wait and
+`--rollback-on-fail`). It detaches itself by default and writes its output to
+`/root/dropjak-rebuild-<timestamp>-<pid>.log`, so neither an SSH disconnect at
+the rules load nor a closed terminal can interrupt the deployment; this does
+not depend on `SSH_CONNECTION`, which `sudo` may strip. `--foreground` keeps
+it attached. The recreate still closes host SSH, see section 10.2.
 
 Migrating from the old resource names: the image was `hatarvedelem:2`, the
 volume `hatarvedelem-state`, and the container, unit and file names started
@@ -924,10 +933,20 @@ resolves to the checkout or a directory below it.
 ```bash
 sudo ./update.sh                    # asks for confirmation (y/N)
 sudo ./update.sh --yes              # no confirmation
+sudo ./update.sh --deploy --yes     # backup + pull + careful Compose rebuild
 ./update.sh --dry-run               # preview, works without root
 sudo ./update.sh --backup-only      # backup, manifest and image tag; no pull
 HV_BACKUPS=/srv/backups sudo -E ./update.sh
 ```
+
+`--deploy` is Compose only: after the pull it runs `deploy/hv rebuild`, which
+delegates to `start.sh --build --rollback-on-fail` (preflight, health wait,
+automatic image rollback). `deploy/hv rebuild` starts detached by default
+with output in `/root/dropjak-rebuild-<timestamp>-<pid>.log`, so an SSH
+disconnect at the rules load or a closed terminal does not interrupt the
+update. This does not depend on `SSH_CONNECTION`, which `sudo` may strip;
+`--foreground` keeps it attached. The two-step form remains available; without `--deploy`
+the script only prints the deployment command.
 
 The configuration backup `dropjak-<timestamp>.tar.gz` contains a copy of
 `.env` as `env`, `secrets/`, and the `dropjak.service.d` (as `systemd`) and
@@ -962,11 +981,13 @@ and prints the `install.sh` command that re-installs the files.
 
 The git step is `git pull --ff-only`; nothing is stashed, reset, checked out
 or discarded, so a dirty checkout or a diverged branch fails cleanly with the
-backup intact. After a successful pull the script only prints what is needed
-for the deployment to take effect; it does not run it:
+backup intact. Without `--deploy` a successful pull only prints what is
+needed for the deployment to take effect; with `--deploy` it also runs the
+Compose rebuild:
 
 ```bash
-# Docker deployment (host-network build), or: sudo deploy/hv rebuild
+# Docker deployment: sudo ./update.sh --deploy --yes
+# (or the same careful rebuild on its own: sudo deploy/hv rebuild)
 DOCKER_BUILDKIT=0 docker build --network host -t dropjak:2 .
 docker compose up -d --force-recreate
 
@@ -1393,7 +1414,8 @@ hv logs        # logs live (Ctrl+C to exit)
 hv restart     # restart so the new .env values take effect
 hv stop        # graceful stop (stop.sh); the firewall stays loaded
 hv start       # careful start with preflight and health wait (start.sh)
-hv rebuild     # rebuild if the code or services.json changed
+hv rebuild     # careful rebuild (preflight, build, health wait, rollback);
+               # over SSH it continues detached: /root/dropjak-rebuild-*.log
 hv where       # this page
 ```
 
