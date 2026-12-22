@@ -161,6 +161,27 @@ class UpdateUiWiringTests(unittest.TestCase):
         ):
             self.assertIn(needle, self.source)
 
+    def test_log_summary_is_wired_and_translated(self) -> None:
+        for needle in (
+            "function logSummary(rows)",
+            "adminPanel.append(logSummary(logRows));",
+            ".log-summary{",
+        ):
+            self.assertIn(needle, self.source)
+        en_start = self.source.index("const I18N = {")
+        de_start = self.source.index("\n  de: {", en_start)
+        patterns_start = self.source.index("const I18N_PATTERNS", de_start)
+        en = self.source[en_start:de_start]
+        de = self.source[de_start:patterns_start]
+        for text in (
+            "Napló összegzése",
+            "Betöltött bejegyzés",
+            "Egyedi felhasználó",
+            "Egyedi IP-cím",
+        ):
+            self.assertIn(f"'{text}':", en)
+            self.assertIn(f"'{text}':", de)
+
     def test_the_update_panel_has_steps_warning_and_log(self) -> None:
         for needle in (
             ".update-steps{",
