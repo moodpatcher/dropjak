@@ -533,6 +533,8 @@
   .update-log{margin:6px 0 0;padding:10px 12px;max-height:300px;overflow:auto;background:#0f172a;color:#dbe4f0;border:1px solid #1e293b;border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
   .update-log:empty{display:none}
   .update-warn{margin:10px 0 0;font-size:12px;line-height:1.5;color:var(--muted)}
+  .update-hint{margin:10px 0 0;font-size:12px;line-height:1.5;color:var(--muted)}
+  .update-hint b{color:var(--ink)}
   .update-spinner{display:inline-block;width:13px;height:13px;border:2px solid var(--line-strong);border-top-color:var(--blue);border-radius:50%;animation:update-spin .8s linear infinite;vertical-align:-2px}
   @keyframes update-spin{to{transform:rotate(360deg)}}
   .admin-nav button{position:relative}
@@ -3291,7 +3293,8 @@ const I18N = {
     'Az ellenőrzés elindult…': 'The check has started…',
     'A frissítés elindult. A portál újraindul; jelentkezz be újra, és itt látod az eredményt.': 'The update has started. The portal will restart; sign in again and the result will be shown here.',
     'A beírt név nem egyezik; a frissítés elmaradt.': 'The entered name does not match; the update was not started.',
-    'A frissítéshez írd be az oldal nevét:': 'To update, type the site name:',
+    'A frissítéshez írd be a tűzfal nevét:': 'To update, type the firewall name:',
+    'A megerősítéshez a Tűzfal neve beállítást kell beírni. Jelenlegi név:': 'To confirm, type the Firewall name setting. Current name:',
     'A frissítés újraindítja a portált, és a munkamenet megszakad. Folytatod?': 'The update restarts the portal and ends the session. Continue?',
     'A portál újraindul; az oldal kapcsolata megszakadt. Próbálkozom újra…': 'The portal is restarting; the page lost its connection. Retrying…',
     'A frissítési állapot nem érhető el.': 'The update status is unavailable.',
@@ -3499,7 +3502,7 @@ const I18N = {
     'Importálás': 'Import',
     'Válassz ki egy konfigurációs csomagot.': 'Select a configuration bundle.',
     'A kiválasztott fájl nem érvényes JSON.': 'The selected file is not valid JSON.',
-    'A jelenlegi konfiguráció felülírásához írd be az oldal nevét:': 'To overwrite the current configuration, type the site name:',
+    'A jelenlegi konfiguráció felülírásához írd be a tűzfal nevét:': 'To overwrite the current configuration, type the firewall name:',
     'A beírt név nem egyezik; az importálás elmaradt.': 'The name does not match; import cancelled.',
     'Az importálás folyamatban van…': 'Import in progress…',
     'A konfiguráció betöltve. A szolgáltatás újraindul; az oldal néhány másodperc múlva újratöltődik.': 'Configuration loaded. The service is restarting; the page reloads in a few seconds.',
@@ -3508,7 +3511,7 @@ const I18N = {
     'Az importálás nem sikerült.': 'Import failed.',
     'Gyári visszaállítás': 'Factory reset',
     'Minden felhasználót, szabályt, csoportot, beállítást, tanúsítványt és fail2ban beállítást töröl, üríti a tűzfalat, és újraindítja a szolgáltatást. A naplók megmaradnak, a .env fájl nem változik. A .env-ben beállított admin fiók az újraindulás után újra létrejön; ha nincs ilyen, a portál csak parancssorból állítható helyre.': 'Deletes every user, rule, group, setting, certificate and fail2ban setting, clears the firewall and restarts the service. Logs are kept and .env is unchanged. The admin account configured in .env is re-created after the restart; without one, the portal can only be recovered from the command line.',
-    'A visszaállításhoz írd be az oldal nevét:': 'To reset, type the site name:',
+    'A visszaállításhoz írd be a tűzfal nevét:': 'To reset, type the firewall name:',
     'A beírt név nem egyezik; a visszaállítás elmaradt.': 'The name does not match; reset cancelled.',
     'Biztosan törlöd a teljes konfigurációt? Ez nem vonható vissza.': 'Delete the entire configuration? This cannot be undone.',
     'A visszaállítás megtörtént. A szolgáltatás újraindul; az oldal néhány másodperc múlva újratöltődik.': 'Reset complete. The service is restarting; the page reloads in a few seconds.',
@@ -4413,7 +4416,8 @@ const I18N = {
     'Az ellenőrzés elindult…': 'Die Prüfung wurde gestartet…',
     'A frissítés elindult. A portál újraindul; jelentkezz be újra, és itt látod az eredményt.': 'Die Aktualisierung wurde gestartet. Das Portal wird neu gestartet; melde dich erneut an, das Ergebnis erscheint hier.',
     'A beírt név nem egyezik; a frissítés elmaradt.': 'Der eingegebene Name stimmt nicht überein; die Aktualisierung wurde nicht gestartet.',
-    'A frissítéshez írd be az oldal nevét:': 'Gib zur Aktualisierung den Seitennamen ein:',
+    'A frissítéshez írd be a tűzfal nevét:': 'Gib zur Aktualisierung den Firewall-Namen ein:',
+    'A megerősítéshez a Tűzfal neve beállítást kell beírni. Jelenlegi név:': 'Zur Bestätigung gib die Einstellung „Firewall-Name“ ein. Aktueller Name:',
     'A frissítés újraindítja a portált, és a munkamenet megszakad. Folytatod?': 'Die Aktualisierung startet das Portal neu und beendet die Sitzung. Fortsetzen?',
     'A portál újraindul; az oldal kapcsolata megszakadt. Próbálkozom újra…': 'Das Portal wird neu gestartet; die Seitenverbindung ist unterbrochen. Ich versuche es erneut…',
     'A frissítési állapot nem érhető el.': 'Der Aktualisierungsstatus ist nicht verfügbar.',
@@ -4621,7 +4625,7 @@ const I18N = {
     'Importálás': 'Importieren',
     'Válassz ki egy konfigurációs csomagot.': 'Wähle ein Konfigurationspaket.',
     'A kiválasztott fájl nem érvényes JSON.': 'Die ausgewählte Datei ist kein gültiges JSON.',
-    'A jelenlegi konfiguráció felülírásához írd be az oldal nevét:': 'Um die aktuelle Konfiguration zu überschreiben, gib den Seitennamen ein:',
+    'A jelenlegi konfiguráció felülírásához írd be a tűzfal nevét:': 'Um die aktuelle Konfiguration zu überschreiben, gib den Firewall-Namen ein:',
     'A beírt név nem egyezik; az importálás elmaradt.': 'Der Name stimmt nicht überein; Import abgebrochen.',
     'Az importálás folyamatban van…': 'Import läuft…',
     'A konfiguráció betöltve. A szolgáltatás újraindul; az oldal néhány másodperc múlva újratöltődik.': 'Konfiguration geladen. Der Dienst wird neu gestartet; die Seite lädt in wenigen Sekunden neu.',
@@ -4630,7 +4634,7 @@ const I18N = {
     'Az importálás nem sikerült.': 'Import fehlgeschlagen.',
     'Gyári visszaállítás': 'Werkseinstellungen',
     'Minden felhasználót, szabályt, csoportot, beállítást, tanúsítványt és fail2ban beállítást töröl, üríti a tűzfalat, és újraindítja a szolgáltatást. A naplók megmaradnak, a .env fájl nem változik. A .env-ben beállított admin fiók az újraindulás után újra létrejön; ha nincs ilyen, a portál csak parancssorból állítható helyre.': 'Löscht alle Benutzer, Regeln, Gruppen, Einstellungen, Zertifikate und fail2ban-Einstellungen, leert die Firewall und startet den Dienst neu. Protokolle bleiben erhalten, die .env-Datei wird nicht verändert. Das in .env konfigurierte Admin-Konto wird nach dem Neustart neu angelegt; ohne ein solches Konto ist das Portal nur über die Kommandozeile wiederherstellbar.',
-    'A visszaállításhoz írd be az oldal nevét:': 'Um zurückzusetzen, gib den Seitennamen ein:',
+    'A visszaállításhoz írd be a tűzfal nevét:': 'Um zurückzusetzen, gib den Firewall-Namen ein:',
     'A beírt név nem egyezik; a visszaállítás elmaradt.': 'Der Name stimmt nicht überein; Zurücksetzen abgebrochen.',
     'Biztosan törlöd a teljes konfigurációt? Ez nem vonható vissza.': 'Die gesamte Konfiguration löschen? Dies kann nicht rückgängig gemacht werden.',
     'A visszaállítás megtörtént. A szolgáltatás újraindul; az oldal néhány másodperc múlva újratöltődik.': 'Zurücksetzen abgeschlossen. Der Dienst wird neu gestartet; die Seite lädt in wenigen Sekunden neu.',
@@ -10597,6 +10601,10 @@ function renderUpdate() {
   actions.append(primary);
   card.append(actions);
 
+  card.append(el('p', { class: 'update-hint' },
+    tr('A megerősítéshez a Tűzfal neve beállítást kell beírni. Jelenlegi név:'),
+    ' ', el('b', { text: data.site_name || 'Dropjak' }), '.'));
+
   card.append(el('p', {
     class: 'update-warn',
     text: data.update_running
@@ -10628,7 +10636,7 @@ async function requestUpdateAction(action) {
 
   const data = adminUpdateState || {};
   if (!data.can_update) return;
-  const typed = prompt(tr('A frissítéshez írd be az oldal nevét:'), '');
+  const typed = prompt(tr('A frissítéshez írd be a tűzfal nevét:'), '');
   if (typed === null) return;
   const expectedName = String(
     data.site_name || settingsData().site_name || currentSiteName || 'Dropjak'
@@ -10956,7 +10964,7 @@ async function importConfigBundle(input) {
   }
   let confirmText = '';
   if (configStateNonEmpty()) {
-    const typed = prompt(tr('A jelenlegi konfiguráció felülírásához írd be az oldal nevét:'), '');
+    const typed = prompt(tr('A jelenlegi konfiguráció felülírásához írd be a tűzfal nevét:'), '');
     if (typed === null) return;
     if (typed.trim() !== configSiteName()) {
       adminFlash = { text: 'A beírt név nem egyezik; az importálás elmaradt.', kind: 'err' };
@@ -10984,7 +10992,7 @@ async function importConfigBundle(input) {
   }
 }
 async function resetConfig() {
-  const typed = prompt(tr('A visszaállításhoz írd be az oldal nevét:'), '');
+  const typed = prompt(tr('A visszaállításhoz írd be a tűzfal nevét:'), '');
   if (typed === null) return;
   if (typed.trim() !== configSiteName()) {
     adminFlash = { text: 'A beírt név nem egyezik; a visszaállítás elmaradt.', kind: 'err' };
