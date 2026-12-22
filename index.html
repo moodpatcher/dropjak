@@ -1467,6 +1467,335 @@
   @media (prefers-reduced-motion:reduce){
     *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
   }
+
+  /* ============================================================ Modern theme
+     A distinct indigo/cyan palette, glassy surfaces, a deep admin sidebar
+     and gradient accents. Layered last so it overrides the earlier themes
+     without touching any functional markup. */
+  :root, :root[data-theme="light"]{
+    --bg:#eef1fb;
+    --card:#ffffff;
+    --ink:#101528;
+    --muted:#66708c;
+    --line:#e2e7f5;
+    --line-strong:#cfd6ec;
+    --soft:#f4f6fd;
+    --green:#059669; --green-bg:#e7fbf3; --green-line:#b3ecd7;
+    --amber:#b45309; --amber-bg:#fff6e5; --amber-line:#f7dfb0;
+    --red:#e11d48; --red-bg:#fff0f4; --red-line:#ffd0dc;
+    --blue:#4f46e5; --blue-bg:#eef0ff; --blue-line:#d6d9ff;
+    --accent:#5b5bf5; --accent-2:#8b5cf6; --accent-3:#06b6d4;
+    --accent-ink:#4338ca; --accent-bg:#eef0ff; --accent-line:#d6d9ff;
+    --app-shadow:0 8px 28px rgba(49,46,129,.07);
+    --app-shadow-lg:0 24px 70px rgba(49,46,129,.18);
+    --ui-shadow-sm:0 2px 6px rgba(49,46,129,.05);
+    --ui-shadow-md:0 14px 36px rgba(49,46,129,.12);
+    --ui-shadow-lg:0 30px 80px rgba(49,46,129,.18);
+    --ui-ring:0 0 0 4px rgba(99,102,241,.16);
+    --font-ui:"Inter","Segoe UI Variable","Segoe UI",system-ui,-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+  }
+  :root[data-theme="dark"]{
+    --bg:#070b16;
+    --card:#101728;
+    --ink:#eef2ff;
+    --muted:#94a3c4;
+    --line:#1e2a44;
+    --line-strong:#2d3b5c;
+    --soft:#151f35;
+    --green:#34d399; --green-bg:#0c2a22; --green-line:#175c47;
+    --amber:#fbbf24; --amber-bg:#2a2110; --amber-line:#5a4318;
+    --red:#fb7185; --red-bg:#2c121c; --red-line:#5c2233;
+    --blue:#a5b4fc; --blue-bg:#181c3a; --blue-line:#343a72;
+    --accent:#818cf8; --accent-2:#a78bfa; --accent-3:#22d3ee;
+    --accent-ink:#c7d2fe; --accent-bg:#181c3a; --accent-line:#343a72;
+    --app-shadow:0 10px 30px rgba(0,0,0,.32);
+    --app-shadow-lg:0 32px 90px rgba(0,0,0,.6);
+    --ui-shadow-sm:0 2px 8px rgba(0,0,0,.3);
+    --ui-shadow-md:0 16px 42px rgba(0,0,0,.45);
+    --ui-shadow-lg:0 32px 90px rgba(0,0,0,.6);
+    --ui-ring:0 0 0 4px rgba(129,140,248,.2);
+  }
+  :root[data-theme] body{
+    font-family:var(--font-ui);
+    letter-spacing:-.005em;
+    background-color:var(--bg);
+    background-image:
+      radial-gradient(1000px 620px at 8% -10%, rgba(99,102,241,.20), transparent 60%),
+      radial-gradient(900px 540px at 100% 0%, rgba(34,211,238,.15), transparent 58%),
+      radial-gradient(900px 600px at 50% 120%, rgba(168,85,247,.13), transparent 62%);
+  }
+  :root[data-theme="dark"] body{
+    background-image:
+      radial-gradient(1100px 700px at 8% -10%, rgba(99,102,241,.30), transparent 60%),
+      radial-gradient(900px 560px at 100% 0%, rgba(34,211,238,.17), transparent 58%),
+      radial-gradient(900px 640px at 50% 120%, rgba(168,85,247,.17), transparent 62%);
+  }
+  :root[data-theme] .card.app{background:transparent;border:0;box-shadow:none;border-radius:0}
+  :root[data-theme] .topbar{
+    background:rgba(255,255,255,.72);
+    -webkit-backdrop-filter:blur(18px) saturate(1.25);
+    backdrop-filter:blur(18px) saturate(1.25);
+    border-bottom:1px solid rgba(207,214,236,.65);
+    box-shadow:0 12px 34px rgba(49,46,129,.06);
+  }
+  :root[data-theme="dark"] .topbar{
+    background:rgba(11,16,30,.78);
+    border-bottom-color:rgba(45,59,92,.7);
+    box-shadow:0 12px 34px rgba(0,0,0,.28);
+  }
+  :root[data-theme] .brand img{border-radius:50%;box-shadow:0 6px 18px rgba(99,102,241,.25)}
+  :root[data-theme] .brand b{font-family:var(--font-ui);font-weight:800;font-size:19px;letter-spacing:-.04em;text-transform:none}
+  :root[data-theme] .topbar .who{
+    padding:6px 12px;border:1px solid var(--line);border-radius:999px;
+    background:var(--card);color:var(--muted);box-shadow:var(--ui-shadow-sm);
+  }
+  :root[data-theme] .topbar .who b{color:var(--ink)}
+  :root[data-theme] .main-tabs{
+    background:rgba(99,102,241,.09);border:1px solid rgba(99,102,241,.16);
+    border-radius:12px;padding:4px;gap:4px;box-shadow:none;
+  }
+  :root[data-theme="dark"] .main-tabs{background:rgba(99,102,241,.14);border-color:rgba(129,140,248,.22)}
+  :root[data-theme] .main-tabs button{color:var(--muted);font-weight:600;padding:8px 15px;border-radius:8px;background:transparent}
+  :root[data-theme] .main-tabs button:hover{background:rgba(255,255,255,.75);color:var(--accent-ink)}
+  :root[data-theme="dark"] .main-tabs button:hover{background:rgba(255,255,255,.07);color:var(--ink)}
+  :root[data-theme] .main-tabs button.active{
+    background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;
+    box-shadow:0 8px 20px rgba(99,102,241,.38);
+  }
+  :root[data-theme="dark"] .main-tabs button.active{background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff}
+  :root[data-theme] body.app .card-foot{
+    margin:0;padding:8px clamp(18px,2vw,40px);
+    border-top:1px solid var(--line);
+    background:rgba(255,255,255,.65);
+    -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  }
+  :root[data-theme="dark"] body.app .card-foot{
+    background:rgba(11,16,30,.8);border-top-color:var(--line);
+  }
+  :root[data-theme] .topbar > button.logout{
+    background:var(--card);color:var(--ink);border:1px solid var(--line-strong);
+    border-radius:10px;box-shadow:var(--ui-shadow-sm);
+  }
+  :root[data-theme] .topbar > button.logout:hover{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent-ink)}
+  :root[data-theme="dark"] .topbar > button.logout{background:#141c30;color:var(--ink);border-color:var(--line-strong)}
+  /* Admin sidebar: a deep navy rail with a gradient active item. */
+  :root[data-theme] .admin-nav{
+    background:linear-gradient(180deg,#0f1330 0%,#161b3d 55%,#0b0f22 100%);
+    border-right:1px solid rgba(99,102,241,.2);
+    box-shadow:inset -1px 0 0 rgba(255,255,255,.03);
+  }
+  :root[data-theme] .admin-nav button{
+    color:#aab3d6;background:transparent;border-color:transparent;border-radius:10px;
+    font-weight:600;box-shadow:none;
+  }
+  :root[data-theme] .admin-nav button:hover{background:rgba(255,255,255,.07);color:#fff;box-shadow:none}
+  :root[data-theme] .admin-nav button.active{
+    background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border-color:transparent;
+    box-shadow:0 10px 24px rgba(99,102,241,.38);
+  }
+  :root[data-theme] .admin-nav button::before{display:none}
+  :root[data-theme] .admin-nav button .nav-ico{opacity:.8}
+  :root[data-theme] .admin-nav button.active .nav-ico{opacity:1}
+  :root[data-theme] .admin-update-badge{background:#a5b4fc;box-shadow:0 0 0 2px rgba(9,13,28,.9)}
+  :root[data-theme] .admin-nav button.active .admin-update-badge{background:#fff;box-shadow:0 0 0 2px rgba(255,255,255,.35)}
+  /* Headings and cards */
+  :root[data-theme] .admin-head h2{font-weight:800;letter-spacing:-.025em}
+  :root[data-theme] .admin-head h2 .head-ico{
+    background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent-ink);
+    border-radius:11px;
+  }
+  :root[data-theme] .admin-panel > h3::before,
+  :root[data-theme] .admin-form h3::before{background:linear-gradient(180deg,#6366f1,#06b6d4);opacity:1}
+  :root[data-theme] .admin-form{
+    background:var(--card);border-color:var(--line);border-radius:16px;
+    box-shadow:var(--app-shadow);
+  }
+  :root[data-theme] .admin-form.rule-editor{
+    background:var(--card);
+    box-shadow:0 0 0 3px var(--accent-bg),var(--app-shadow);
+  }
+  :root[data-theme] .tunnel-agent-new .admin-form,
+  :root[data-theme] .tunnel-service-new > .admin-form{
+    background:transparent;box-shadow:none;border-color:var(--line);
+  }
+  :root[data-theme] .f2b-group{
+    background:var(--soft);border-color:var(--line);border-radius:12px;padding:14px 16px;
+  }
+  :root[data-theme] .empty-box{
+    background:linear-gradient(180deg,var(--card),var(--soft));
+    border-color:var(--line-strong);border-radius:16px;
+  }
+  :root[data-theme] .status-pill{box-shadow:var(--ui-shadow-sm)}
+  /* Inputs */
+  input,select,textarea{background:var(--card);border-color:var(--line-strong);border-radius:12px}
+  input:focus-visible,select:focus-visible,textarea:focus-visible{border-color:var(--accent);box-shadow:var(--ui-ring)}
+  :root[data-theme="dark"] input,
+  :root[data-theme="dark"] select,
+  :root[data-theme="dark"] textarea{background:#0d1424;border-color:var(--line-strong)}
+  :root[data-theme="dark"] input:focus-visible,
+  :root[data-theme="dark"] select:focus-visible,
+  :root[data-theme="dark"] textarea:focus-visible{border-color:var(--accent);box-shadow:var(--ui-ring)}
+  /* Buttons: gradient primary, soft glass secondary */
+  button{
+    background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border-color:transparent;
+    border-radius:11px;font-weight:700;box-shadow:0 8px 20px rgba(99,102,241,.26);
+  }
+  button:hover{background:linear-gradient(135deg,#4f46e5,#7c3aed);border-color:transparent;color:#fff;box-shadow:0 12px 28px rgba(99,102,241,.38)}
+  button:disabled{background:var(--soft);color:var(--muted);border-color:var(--line);box-shadow:none;opacity:.7}
+  button.ghost{background:var(--card);color:var(--ink);border-color:var(--line-strong);box-shadow:var(--ui-shadow-sm)}
+  button.ghost:hover{background:var(--accent-bg);color:var(--accent-ink);border-color:var(--accent-line);box-shadow:var(--ui-shadow-md)}
+  button.danger{background:var(--red-bg);color:var(--red);border-color:var(--red-line);box-shadow:none}
+  button.danger:hover{background:var(--red);color:#fff;border-color:var(--red)}
+  :root[data-theme="dark"] button{
+    background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border-color:transparent;
+  }
+  :root[data-theme="dark"] button:hover{background:linear-gradient(135deg,#818cf8,#a78bfa);color:#fff;border-color:transparent}
+  :root[data-theme="dark"] button:disabled{background:#1c2438;color:#7c88a6;border-color:#2a3550;box-shadow:none}
+  :root[data-theme="dark"] button.ghost{background:rgba(255,255,255,.04);color:var(--ink);border-color:var(--line-strong);box-shadow:none}
+  :root[data-theme="dark"] button.ghost:hover{background:rgba(99,102,241,.16);color:#c7d2fe;border-color:#4f46e5}
+  :root[data-theme="dark"] button.danger{background:rgba(244,63,94,.12);color:#fda4af;border-color:var(--red-line)}
+  :root[data-theme="dark"] button.danger:hover{background:#f43f5e;color:#fff;border-color:#f43f5e}
+  /* Tables */
+  :root[data-theme] .table-wrap{
+    background:var(--card);border-color:var(--line);border-radius:16px;
+    box-shadow:var(--app-shadow);
+  }
+  :root[data-theme] th{background:var(--soft);color:var(--muted);border-bottom:1px solid var(--line);letter-spacing:.06em}
+  :root[data-theme] td{border-bottom-color:var(--line)}
+  :root[data-theme] tbody tr:hover{background:var(--soft)}
+  /* Login card */
+  :root[data-theme] .card:not(.app){
+    max-width:410px;padding:42px 34px 28px;border-radius:26px;
+    background:rgba(255,255,255,.78);
+    border:1px solid rgba(255,255,255,.85);
+    box-shadow:0 30px 80px rgba(49,46,129,.18),0 2px 6px rgba(49,46,129,.06);
+    -webkit-backdrop-filter:blur(22px) saturate(1.2);
+    backdrop-filter:blur(22px) saturate(1.2);
+    overflow:hidden;
+  }
+  :root[data-theme="dark"] .card:not(.app){
+    background:rgba(16,23,40,.82);border-color:rgba(129,140,248,.18);
+    box-shadow:0 30px 90px rgba(0,0,0,.6);
+  }
+  :root[data-theme] .card:not(.app)::before{
+    content:"";position:absolute;left:0;right:0;top:0;height:4px;
+    background:linear-gradient(90deg,#6366f1,#8b5cf6,#06b6d4);
+  }
+  :root[data-theme] .logo{filter:drop-shadow(0 12px 28px rgba(99,102,241,.22))}
+  :root[data-theme] .wordmark{
+    font-family:var(--font-ui);font-weight:800;font-size:32px;letter-spacing:-.05em;
+    text-transform:none;color:var(--ink);margin-bottom:8px;
+  }
+  :root[data-theme] .wordmark::after{
+    width:72px;height:4px;margin-top:10px;border-radius:99px;
+    background:linear-gradient(90deg,#6366f1,#8b5cf6,#06b6d4);
+  }
+  :root[data-theme] .captcha{background:var(--soft);border-color:var(--line);border-radius:12px}
+  :root[data-theme] .captcha-inner:hover{background:var(--accent-bg)}
+  :root[data-theme] .theme-toggle{background:var(--card);border-color:var(--line-strong);box-shadow:var(--ui-shadow-sm)}
+  :root[data-theme] .lang-toggle{background:var(--card);border-color:var(--line-strong);border-radius:12px;box-shadow:var(--ui-shadow-sm)}
+  /* Access cards and footer */
+  :root[data-theme] .rule-card{
+    background:var(--card);border-color:var(--line);border-radius:16px;
+    box-shadow:0 6px 20px rgba(49,46,129,.05);
+  }
+  :root[data-theme] .rule-card:hover{
+    background:var(--card);border-color:var(--accent-line);
+    box-shadow:0 16px 36px rgba(49,46,129,.13);transform:translateY(-3px);
+  }
+  :root[data-theme] .rule-card.active{
+    background:linear-gradient(160deg,var(--card),var(--accent-bg));
+    border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-bg),0 16px 34px rgba(99,102,241,.18);
+  }
+  :root[data-theme] .rule-card.active .check{
+    background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;
+    box-shadow:0 6px 16px rgba(99,102,241,.4);
+  }
+  :root[data-theme] .rule-card:disabled{background:var(--card);border-color:var(--line);box-shadow:none}
+  :root[data-theme] .rule-card.active:disabled{background:var(--accent-bg);border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-bg)}
+  :root[data-theme] .chip{color:var(--accent-ink);background:var(--accent-bg);border-color:var(--accent-line);border-radius:7px;padding:3px 8px}
+  :root[data-theme] .chip.neutral{color:var(--muted);background:var(--soft);border-color:var(--line)}
+  @media (min-width:761px){
+    :root[data-theme] .access-foot{
+      background:rgba(255,255,255,.78);
+      -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+      border:1px solid rgba(255,255,255,.8);border-radius:16px;padding:14px 16px;
+      box-shadow:0 14px 36px rgba(49,46,129,.1);
+    }
+    :root[data-theme="dark"] .access-foot{
+      background:rgba(16,23,40,.82);border-color:var(--line);
+      box-shadow:0 16px 40px rgba(0,0,0,.35);
+    }
+  }
+  /* Drop analysis */
+  :root[data-theme] .drop-status{background:var(--card);border-color:var(--line);border-radius:12px;box-shadow:var(--ui-shadow-sm)}
+  :root[data-theme] .drop-stat{
+    background:linear-gradient(180deg,var(--card) 0%,var(--tint,var(--soft)) 100%);
+    border-color:var(--tint-line,var(--line));border-radius:16px;
+    box-shadow:0 8px 24px rgba(49,46,129,.07);
+  }
+  :root[data-theme] .drop-stat::before{width:4px;background:linear-gradient(180deg,var(--accent,var(--accent)),rgba(255,255,255,0))}
+  :root[data-theme] .drop-card{
+    position:relative;overflow:hidden;background:var(--card);border-color:var(--line);
+    border-radius:18px;box-shadow:0 10px 30px rgba(49,46,129,.07);
+  }
+  :root[data-theme] .drop-card::before{
+    content:"";position:absolute;left:0;right:0;top:0;height:3px;
+    background:linear-gradient(90deg,#6366f1,#8b5cf6,#06b6d4);
+  }
+  :root[data-theme] .drop-filters{background:var(--card);border-color:var(--line);border-radius:16px;box-shadow:var(--app-shadow)}
+  :root[data-theme] .drop-filter-field input,
+  :root[data-theme] .drop-filter-field select{background:var(--soft);border-color:var(--line)}
+  /* Firewall */
+  :root[data-theme] .fw-views{background:rgba(99,102,241,.09);border-color:rgba(99,102,241,.16);border-radius:12px;padding:4px}
+  :root[data-theme] .fw-views button{color:var(--muted);border-radius:8px}
+  :root[data-theme] .fw-views button:hover{background:rgba(255,255,255,.75);color:var(--accent-ink)}
+  :root[data-theme] .fw-views button.active{background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;box-shadow:0 8px 18px rgba(99,102,241,.32)}
+  :root[data-theme="dark"] .fw-views button{color:#a5b0d0}
+  :root[data-theme="dark"] .fw-views button:hover{background:rgba(255,255,255,.07);color:var(--ink)}
+  :root[data-theme="dark"] .fw-views button.active{background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff}
+  :root[data-theme] .fw-chain{border-radius:16px;border-color:var(--line);box-shadow:0 8px 26px rgba(49,46,129,.06)}
+  :root[data-theme] .fw-chain-head{background:linear-gradient(90deg,var(--soft),var(--card))}
+  /* Update panel */
+  :root[data-theme] .update-card{
+    background:var(--card);border-color:var(--line);border-radius:18px;
+    box-shadow:0 10px 30px rgba(49,46,129,.07);
+  }
+  :root[data-theme] .update-step{background:var(--soft);border-color:var(--line);border-radius:12px}
+  :root[data-theme] .update-step.done{background:var(--green-bg);border-color:var(--green-line)}
+  :root[data-theme] .update-step.current{
+    background:linear-gradient(135deg,var(--accent-bg),var(--card));
+    border-color:var(--accent-line);box-shadow:0 0 0 3px var(--accent-bg);
+  }
+  :root[data-theme] .update-step.failed{background:var(--red-bg);border-color:var(--red-line)}
+  :root[data-theme] .update-log{background:#0b1020;border-color:#1e2a44;border-radius:12px}
+  /* Logs */
+  :root[data-theme] .log-tools{
+    background:var(--card);border-color:var(--line);border-radius:16px;
+    box-shadow:var(--app-shadow);
+  }
+  :root[data-theme] .log-tools input,
+  :root[data-theme] .log-tools select{background:var(--soft);border-color:var(--line)}
+  :root[data-theme] .log-tools button.msel-trigger{background:var(--soft);border-color:var(--line);color:var(--ink)}
+  :root[data-theme="dark"] .log-tools button.msel-trigger{background:var(--soft);border-color:var(--line-strong);color:var(--ink)}
+  :root[data-theme] .log-summary-item{background:var(--card);border-color:var(--line);box-shadow:0 4px 14px rgba(49,46,129,.06)}
+  :root[data-theme] .log-summary-item b{color:var(--ink)}
+  :root[data-theme] .log-detail details summary{background:var(--soft);border-color:var(--line);border-radius:8px}
+  :root[data-theme] .msel-panel{background:var(--card);border-color:var(--line);border-radius:14px;box-shadow:var(--ui-shadow-md)}
+  :root[data-theme] .msel-actions{background:var(--soft)}
+  /* Dialogs */
+  :root[data-theme] .motd-dialog,
+  :root[data-theme] .step-up-dialog{
+    background:var(--card);border-color:var(--line);border-radius:22px;
+    box-shadow:0 30px 80px rgba(49,46,129,.22);
+  }
+  :root[data-theme="dark"] .motd-dialog,
+  :root[data-theme="dark"] .step-up-dialog{box-shadow:0 32px 90px rgba(0,0,0,.65)}
+  :root[data-theme] .motd-dialog h2{font-weight:800;letter-spacing:-.025em}
+  @media (max-width:760px){
+    :root[data-theme] .card:not(.app){padding:30px 22px 24px;border-radius:22px}
+    :root[data-theme] .topbar .who{padding:5px 10px}
+  }
 </style>
 </head>
 <body>
@@ -9676,9 +10005,9 @@ async function loadAdminState() {
    (DROP), sources banned by fail2ban (fail2ban), and the proxy's
    block page (401, written by the portal). The raw reason remains in the detailed JSON. */
 const DROP_KINDS = [
-  { id: 'drop', label: 'DROP', color: '#2563eb' },
-  { id: 'ban', label: 'fail2ban', color: '#b91c1c' },
-  { id: 'proxy', label: 'Proxy: jogosulatlan', color: '#d97706' }
+  { id: 'drop', label: 'DROP', color: '#6366f1' },
+  { id: 'ban', label: 'fail2ban', color: '#f43f5e' },
+  { id: 'proxy', label: 'Proxy: jogosulatlan', color: '#f59e0b' }
 ];
 const DROP_KIND_LABELS = Object.fromEntries(
   DROP_KINDS.map(kind => [kind.id, kind.label])
@@ -9733,7 +10062,7 @@ function dropToneStyle(base, tint = 0.92) {
        and lighten the text toward white so it remains readable. */
     return `--accent:${dropMix(base, '#ffffff', 0.18)};` +
       `--accent-ink:${dropMix(base, '#ffffff', 0.48)};` +
-      `--tint:${dropMix(base, '#171b21', tint)};` +
+      `--tint:${dropMix(base, '#101728', tint)};` +
       `--tint-line:${dropMix(base, '#3b414b', 0.62)}`;
   }
   return `--accent:${base};--accent-ink:${dropMix(base, '#000000', 0.22)};` +
@@ -9744,7 +10073,7 @@ function dropKindTone(kind) {
   if (dropIsDark()) {
     return {
       base,
-      bg: dropMix(base, '#171b21', 0.82),
+      bg: dropMix(base, '#101728', 0.82),
       line: dropMix(base, '#3b414b', 0.62),
       ink: dropMix(base, '#ffffff', 0.5)
     };
@@ -9952,7 +10281,7 @@ function dropSourcesCard(analysis) {
     return card;
   }
   const max = analysis.sources[0][1] || 1;
-  const colors = ['#2563eb', '#ea580c', '#16a34a', '#9333ea', '#db2777'];
+  const colors = ['#6366f1', '#06b6d4', '#10b981', '#f59e0b', '#ec4899'];
   const list = el('div', { class: 'drop-top-src' });
   analysis.sources.forEach(([src, count], index) => {
     const color = colors[index % colors.length];
@@ -9967,7 +10296,7 @@ function dropSourcesCard(analysis) {
   card.append(list);
   return card;
 }
-function dropStat(label, value, sub, accent = '#2563eb') {
+function dropStat(label, value, sub, accent = '#6366f1') {
   return el('div', { class: 'drop-stat', style: dropToneStyle(accent, 0.93) },
     el('span', { text: tr(label) }),
     el('b', { text: value, title: value }),
@@ -9984,11 +10313,11 @@ function dropStatsRow(analysis) {
     : '—';
   const topSource = analysis.sources.length ? analysis.sources[0][0] : '—';
   return el('div', { class: 'drop-stats' },
-    dropStat('Találat', String(analysis.rows.length), tr('a szűrt találatok alapján'), '#2563eb'),
-    dropStat('Időtartam', dropDurationText(analysis.span), range, '#0d9488'),
+    dropStat('Találat', String(analysis.rows.length), tr('a szűrt találatok alapján'), '#6366f1'),
+    dropStat('Időtartam', dropDurationText(analysis.span), range, '#06b6d4'),
     dropStat('Leggyakoribb ok', top ? dropKindLabel(top[0]) : '—', topSub,
       top ? dropKindColor(top[0]) : '#64748b'),
-    dropStat('Egyedi forrás', String(analysis.uniqueSources), topSource, '#7c3aed')
+    dropStat('Egyedi forrás', String(analysis.uniqueSources), topSource, '#8b5cf6')
   );
 }
 function dropStatusLine() {
@@ -10223,7 +10552,7 @@ function renderDrops() {
     const tone = dropKindTone(group);
     body.append(el('tr', {
       'data-key': liveKey(entry),
-      style: `--row-tint:${dropMix(tone.base, dropIsDark() ? '#171b21' : '#ffffff', 0.9)}`
+      style: `--row-tint:${dropMix(tone.base, dropIsDark() ? '#101728' : '#ffffff', 0.9)}`
     },
       el('td', {}, dropTimeCell(entry)),
       el('td', {}, el('span', {
@@ -13324,18 +13653,18 @@ function fail2banStatusCards(fb) {
   return el('div', { class: 'drop-stats' },
     dropStat('Fail2ban állapot', tr(running ? 'aktív' : 'kikapcsolva'),
       tr(running ? 'az automatikus tiltás bekapcsolva' : 'az automatikus tiltás kikapcsolva'),
-      running ? '#16a34a' : '#dc2626'),
+      running ? '#10b981' : '#f43f5e'),
     dropStat('Tiltott IP', String(bans.length),
-      `${auto} ${tr('automatikus')} · ${drop} ${tr('drop')} · ${proxy} ${tr('proxy')} · ${manual} ${tr('kézi')}`, '#b91c1c'),
+      `${auto} ${tr('automatikus')} · ${drop} ${tr('drop')} · ${proxy} ${tr('proxy')} · ${manual} ${tr('kézi')}`, '#f43f5e'),
     dropStat('Várakozó próbálkozás', String(pending.length),
-      tr('a küszöb elérése előtt'), '#ca8a04'),
+      tr('a küszöb elérése előtt'), '#f59e0b'),
     dropStat('Várakozó drop', String(dropPending.length),
       tr(dropRunning ? 'a küszöb elérése előtt' : 'a drop-alapú tiltás kikapcsolva')
         + (metricText ? ` · ${metricText}` : ''),
-      dropRunning ? '#ca8a04' : '#6b7280'),
+      dropRunning ? '#f59e0b' : '#64748b'),
     dropStat('Küszöb', `${fb.max_attempts ?? '—'} ${tr('kísérlet')}`,
       `${minutesOf(fb.window_seconds || 0)} ${tr('perc')} · ${tr('tiltás')}: ${minutesOf(fb.ban_seconds || 0)} ${tr('perc')}`,
-      '#2563eb')
+      '#6366f1')
   );
 }
 function fail2banConfigForm(fb) {

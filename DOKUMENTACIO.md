@@ -32,7 +32,7 @@ This file unifies all Markdown documentation of the project, with the exception 
 _Source: `PROJEKT-ALLAPOT.md` (original title: "Dropjak / hatarvedelem — project status")._
 
 **Document date:** 2026-10-22
-**Live version:** 3.24.0 · **Local working directory:** 3.26.0
+**Live version:** 3.24.0 · **Local working directory:** 3.27.0
 **Live test environment:** see the private operations notes (not in this repository).
 **This document:** a local, contiguous state snapshot; not an installation guide and not a commit.
 
@@ -1220,7 +1220,7 @@ environment lives in `/etc/dropjak/update-agent.env`; its timer is
 
 ### 11. Testing
 #### 11.1. Local unit and API tests
-The full suite in the 3.26.0 local working directory is **1388 tests**, all OK. Running it in the repository's usual way:
+The full suite in the 3.27.0 local working directory is **1388 tests**, all OK. Running it in the repository's usual way:
 
 ```bash
 python3 -m unittest discover -s tests -p 'test_*.py' -v
@@ -1307,6 +1307,7 @@ The complete, detailed entries are in the [7. Changelog](#valtozasnaplo) section
 | 3.2.1 | 2026-10-21 | Local, not yet deployed: the "hour" unit label for the duration and elimination of the TTL hint repetition. |
 | 3.3.0 | 2026-10-21 | Live: the three fail2ban signals (login, packet count, destination ports) with a fully independent switch; rejection of the 0 threshold and migration of saved 0; removal of the drop master switch; independent ban release. |
 | 3.3.1 | 2026-10-21 | Local, not yet deployed: the shared ban length in the non-switchable "Common settings" group; the reversed key of the validation message; saving an empty/disabled field with the saved value; `login_count`/`drop_count` in the audit; stronger tests. |
+| 3.27.0 | 2026-12-22 | Modern indigo/cyan theme: mesh gradient background, glass topbar/footer/cards, deep navy admin sidebar with gradient active items, gradient primary buttons, restyled login card, updated drop chart/stat colors. No backend changes. |
 | 3.26.0 | 2026-12-22 | Web UI refresh: refined surfaces, tables, logs and audit summary, firewall/fail2ban cards, responsive spacing, focus states, subtle transitions and reduced-motion support. No backend changes. |
 | 3.25.2 | 2026-12-22 | Fix the web update staying in "updating" after the portal restart: the entrypoint no longer chowns the root-owned update status directory, the agent reclaims it, and a manual rebuild clears stale status/request files. |
 | 3.25.1 | 2026-12-22 | The admin update action no longer asks for the typed firewall name; the step-up password/2FA remains. Spacing and navigation of the update tab are widened. |
@@ -5510,6 +5511,21 @@ The running version is stored in [`VERSION`](VERSION).
 > Entries before 2.9.0 were reconstructed retroactively from git history and
 > the documentation in this repository. Version tracking itself was introduced
 > in 2.9.0.
+
+### [3.27.0] - 2026-12-22
+
+#### Changed
+
+- **New modern theme.** The UI now uses a distinct indigo/violet/cyan
+  palette with a soft mesh-gradient background, glass topbar and footer,
+  rounded white cards, gradient primary buttons and a deep navy admin
+  sidebar whose active item is a gradient pill. The login card is a wider
+  glass panel with a gradient accent bar and a sans-serif wordmark.
+- **Consistent accents.** Chips, active rule cards, update steps, log
+  summary dots, drop stat cards and chart/source colors follow the new
+  palette; dark mode uses a deep navy surface with brighter accents.
+- **No backend changes.** This release only touches `index.html`.
+- Full suite: 1388 tests, all OK.
 
 ### [3.26.0] - 2026-12-22
 
