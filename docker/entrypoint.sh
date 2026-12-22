@@ -147,8 +147,35 @@ ensure_state_dir() {
     if [ "$(id -u)" -eq 0 ]; then
         # The volume may be root-owned on first start. Both the CLI and the portal
         # write as the hatarvedelem user, so we fix the permissions here.
-        chown -R "$APP_USER:$APP_USER" "$STATE_DIR" \
+        #
+        # The web update agent keeps its status directory root-owned: the
+        # portal may read the status file, but must not be able to write or
+        # replace it (the agent writes it through a root-owned directory).
+        # Exclude that directory from the recursive chown and re-assert its
+        # ownership on every start.
+        if [ -L "$STATE_DIR/update-status.d" ]; then
+            die "the update status directory is a symlink: $STATE_DIR/update-status.d"
+        fi
+        if [ -e "$STATE_DIR/update-status.d" ] && [ ! -d "$STATE_DIR/update-status.d" ]; then
+            die "the update status path is not a directory: $STATE_DIR/update-status.d"
+        fi
+        chown "$APP_USER:$APP_USER" "$STATE_DIR" \
             || die "cannot set the owner of the state directory: $STATE_DIR"
+        for path in "$STATE_DIR"/* "$STATE_DIR"/.[!.]* "$STATE_DIR"/..?*; do
+            if [ ! -e "$path" ] && [ ! -L "$path" ]; then
+                continue
+            fi
+            if [ "$path" = "$STATE_DIR/update-status.d" ]; then
+                continue
+            fi
+            chown -R "$APP_USER:$APP_USER" "$path" \
+                || die "cannot set the owner of the state path: $path"
+        done
+        if [ -d "$STATE_DIR/update-status.d" ]; then
+            chown -R root:root "$STATE_DIR/update-status.d" \
+                || die "cannot set the owner of the update status directory"
+            chmod 0755 "$STATE_DIR/update-status.d" 2>/dev/null || true
+        fi
         chmod 0750 "$STATE_DIR" || true
     fi
 }

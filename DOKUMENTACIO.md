@@ -32,7 +32,7 @@ This file unifies all Markdown documentation of the project, with the exception 
 _Source: `PROJEKT-ALLAPOT.md` (original title: "Dropjak / hatarvedelem — project status")._
 
 **Document date:** 2026-10-22
-**Live version:** 3.24.0 · **Local working directory:** 3.25.1
+**Live version:** 3.24.0 · **Local working directory:** 3.25.2
 **Live test environment:** see the private operations notes (not in this repository).
 **This document:** a local, contiguous state snapshot; not an installation guide and not a commit.
 
@@ -1210,19 +1210,23 @@ the provider console ready for a first upgrade.
 
 **Lifecycle.** `uninstall.sh` removes the agent units, its environment file
 and `/root/dropjak-updates`. Restoring a commit from before the agent removes
-the units; a restored state archive's pending request is discarded. The agent
+the units; a restored state archive's pending request is discarded. The state volume's root-owned `update-status.d` is excluded from the
+entrypoint's recursive chown and is re-owned as root on every start; the
+agent also reclaims it if a previous run left the wrong owner.
+
+The agent
 environment lives in `/etc/dropjak/update-agent.env`; its timer is
 `dropjak-update-agent.timer`.
 
 ### 11. Testing
 #### 11.1. Local unit and API tests
-The full suite in the 3.25.1 local working directory is **1386 tests**, all OK. Running it in the repository's usual way:
+The full suite in the 3.25.2 local working directory is **1387 tests**, all OK. Running it in the repository's usual way:
 
 ```bash
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-The result of the 2026-12-22 run: 1386 tests OK (160 s). The 2026-10-23 run was 985 tests OK (119 s). The syntax check of the portal's inline JavaScript (`node --check`) is also OK.
+The result of the 2026-12-22 run: 1387 tests OK (160 s). The 2026-10-23 run was 985 tests OK (119 s). The syntax check of the portal's inline JavaScript (`node --check`) is also OK.
 
 The 3.25.x test groups cover the host update agent (check and update requests, pull/build order, rollback, stale and unknown requests, symlinked status directory), the status parser and derived flags (`test_update_agent`, `test_update_status`), the admin update API (auth, step-up, queued-update precedence) and the update-tab UI wiring and translations. The new test groups of 3.24.0: the multi-port schema and per-index pairing of lists/ranges (`test_tunnels`, `test_tunnel_ui`), mapping expansion and `both` merging (`test_tunnels`, `test_tunnel_agent`), resolution of service rules, their collection membership and fail-closed behavior (`test_gateway`, `test_tunnels`), atomic rewrite and audit of direct `users`/`groups` assignment (`test_tunnels`), lifecycle limits of the referenced service/agent (`test_tunnels`), WAN-only pre-auth rules of public port services and their absence in private/domain/disabled cases (`test_tunnels`), validation of domain services, automatic internal port allocation in the 41000–60999 range and its collision handling (`test_tunnels`), domain target resolution, public/private `/api/proxy/auth` behavior and domain-rule lifecycle limits (`test_tunnels`), as well as the single-network home agent installer and containment check (`test_tunnel_agent`). The admin protection of the service availability test, rejection of unknown/disabled targets, TCP success/rejection/timeout and UDP silence/ICMP cases, the four-mapping limit and concurrency, and the secret-free audit are covered by `test_tunnels`; the single-form panel and the markers of the Test button are covered by `test_tunnel_ui`. Allowing disabling of the referenced service/agent, fail-closed access and session revocation, as well as admin protection, read-only nature and `last_sync` calculation of `GET /api/admin/tunnels/status`, are checked by `test_tunnels`; the status refresh button, the active/disabled pill and the inline error markers are checked by `test_tunnel_ui`.
 
@@ -1249,7 +1253,7 @@ Test files and counts:
 | `tests/test_revocation_lock_scope.py` | 12 | Lock scope, concurrent authorization/revocation. |
 | `tests/test_audit_ui.py` | 11 | Audit UI event selector, filters. |
 | `tests/test_access_bulk_ui.py` | 4 | Select all / Max buttons, HU/EN/DE labels, selection limit and node check of the maximum hour count. |
-| `tests/test_update_agent.py` | 10 | Host update agent: check/update request handling, pull then build, rollback, stale/unknown requests, status directory safety. |
+| `tests/test_update_agent.py` | 11 | Host update agent: check/update request handling, pull then build, rollback, stale/unknown requests, status directory safety. |
 | `tests/test_update_status.py` | 13 | Status sanitisation, derived update flags, admin update API and update-tab UI/translations. |
 | `tests/test_block_precedence.py` | 9 | Block precedence, pre-DNAT, atomicity. |
 | `tests/test_fail2ban_consistency.py` | 8 | fail2ban state and persistence. |
@@ -1303,6 +1307,7 @@ The complete, detailed entries are in the [7. Changelog](#valtozasnaplo) section
 | 3.2.1 | 2026-10-21 | Local, not yet deployed: the "hour" unit label for the duration and elimination of the TTL hint repetition. |
 | 3.3.0 | 2026-10-21 | Live: the three fail2ban signals (login, packet count, destination ports) with a fully independent switch; rejection of the 0 threshold and migration of saved 0; removal of the drop master switch; independent ban release. |
 | 3.3.1 | 2026-10-21 | Local, not yet deployed: the shared ban length in the non-switchable "Common settings" group; the reversed key of the validation message; saving an empty/disabled field with the saved value; `login_count`/`drop_count` in the audit; stronger tests. |
+| 3.25.2 | 2026-12-22 | Fix the web update staying in "updating" after the portal restart: the entrypoint no longer chowns the root-owned update status directory, the agent reclaims it, and a manual rebuild clears stale status/request files. |
 | 3.25.1 | 2026-12-22 | The admin update action no longer asks for the typed firewall name; the step-up password/2FA remains. Spacing and navigation of the update tab are widened. |
 | 3.25.0 | 2026-12-22 | Full-width desktop layout for the signed-in UI (whole viewport, wider admin navigation, responsive rule grid, action bar, readable form widths); `deploy/hv rebuild` delegates to `start.sh --build --rollback-on-fail` and runs detached with a log so an SSH disconnect cannot interrupt it; `update.sh --deploy` one-step Compose update; commit build argument and `COMMIT` file in the image; admin **Rendszerfrissítés** panel with version/commit, update-available state, live steps and log tail; root-side `dropjak-update-agent.timer` (fixed request actions, admin + step-up auth, 10-minute request age, shared lock with manual rebuilds, atomic status file); uninstall/restore lifecycle for the agent; docs and tests. |
 | 3.24.0 | 2026-10-22 | Multi-port tunnel services (lists/ranges, per-index pairing, `both` merging, global listen uniqueness, automatic migration); `service_refs` service rules; direct `users`/`groups` rule assignment; service editor and service rule selector in the UI; playit.gg-like, one-command home agent installer with interactive, numbered network selection (exactly one network; `DROPJAK_NETWORK` / `DROPJAK_NO_PROMPT` for non-interactive mode) and a `delete` operation; label/id-based unique agent container name and multiple agents on one host; public port services with WAN-only pre-auth rules; domain (behind Caddy) tunnel services with automatic internal port allocation and domain-rule lifecycle limits; service availability test for the full portal→WireGuard→DNAT path, and a redesigned agent/service list with one form open at a time; fail-closed behavior of disabling even with a reference, while deletion remains forbidden; agent status refresh (`GET /api/admin/tunnels/status`) and active/disabled/online/offline indication; removal of the "active" tick in the service editor (state handled by the row switch); challenge management of domain tunnel services on the Domains tab; the domain rule selector also offers tunnel domains; the service test result disappears after 60 seconds; the row switch for a domain service does not clear the target port (the partial payload preserves the mapping); 973 tests. |
@@ -5504,6 +5509,22 @@ The running version is stored in [`VERSION`](VERSION).
 > Entries before 2.9.0 were reconstructed retroactively from git history and
 > the documentation in this repository. Version tracking itself was introduced
 > in 2.9.0.
+
+### [3.25.2] - 2026-12-22
+
+#### Fixed
+
+- **The web update no longer stays in "updating" after the portal restarts.**
+  The container entrypoint used to `chown -R` the whole state volume to the
+  portal user on every start. That changed the root-owned
+  `update-status.d` directory, so the agent's final status write was refused
+  and the UI kept the last status, whose log tail ended at "starting the
+  portal", even though the update itself had succeeded. The entrypoint now
+  excludes `update-status.d` from the recursive chown, re-asserts
+  `root:root`/`0755` on it, and fails closed if it is a symlink or a regular
+  file. The agent also reclaims the directory if it is a real directory with
+  the wrong owner. A manual `deploy/hv rebuild` clears a stale status and a
+  queued request while it holds the update lock.
 
 ### [3.25.1] - 2026-12-22
 

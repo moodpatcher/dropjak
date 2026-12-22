@@ -160,6 +160,15 @@ exit "${{STUB_START_RC:-0}}"
         self.assertEqual(status["update_available"], "0")
         self.assertEqual(status["check_error"], "git fetch failed")
 
+    def test_the_entrypoint_keeps_the_status_dir_root_owned(self) -> None:
+        entrypoint = (ROOT / "docker" / "entrypoint.sh").read_text(
+            encoding="utf-8")
+        self.assertIn('"$path" = "$STATE_DIR/update-status.d"', entrypoint)
+        self.assertIn(
+            'chown -R root:root "$STATE_DIR/update-status.d"', entrypoint)
+        self.assertIn('chown root:root "$STATUS_DIR"',
+                      AGENT.read_text(encoding="utf-8"))
+
     def test_a_symlinked_status_directory_is_refused(self) -> None:
         shutil.rmtree(self.status_dir)
         target = self.dir / "elsewhere"

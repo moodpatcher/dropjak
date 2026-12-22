@@ -560,6 +560,8 @@ exit "${{STUB_START_RC:-0}}"
 """)
         self.logs = self.dir / "logs"
         self.logs.mkdir()
+        self.volume = self.dir / "volume"
+        self.volume.mkdir()
         env = self.checkout / ".env"
         env.write_text("PORT=8100\n", encoding="utf-8")
         os.chmod(env, 0o600)
@@ -571,6 +573,7 @@ exit "${{STUB_START_RC:-0}}"
                     f"{os.environ.get('PATH', '/usr/bin:/bin')}",
             "HV_REBUILD_LOG_DIR": str(self.logs),
             "HV_UPDATE_AGENT_LOCK": str(self.dir / "update-agent.lock"),
+            "STUB_VOLUME_DIR": str(self.volume),
             # The tests must not install a real systemd unit on the test host.
             "HV_UPDATE_AGENT_SKIP": "1",
         }
@@ -654,8 +657,7 @@ exit "${{STUB_START_RC:-0}}"
         self.assertFalse(self.start_log.exists())
 
     def test_update_agent_installs_the_timer(self) -> None:
-        volume = self.dir / "volume"
-        volume.mkdir()
+        volume = self.volume
         etc = self.dir / "etc"
         updates = self.dir / "updates"
         subprocess.run(

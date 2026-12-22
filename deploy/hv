@@ -216,6 +216,14 @@ rebuild() {
             fi
         fi
         ensure_update_agent
+        # The lock is ours, so no agent is writing. A status left in
+        # "updating" by an interrupted web update is stale; clear it and any
+        # queued request so the manual rebuild does not run a second update.
+        state_dir="$(state_volume_dir)"
+        if [ -n "$state_dir" ]; then
+            rm -f -- "$state_dir/update-status.d/status.ini" \
+                     "$state_dir/update-request.d/request.ini" 2>/dev/null || true
+        fi
     fi
 
     if [ "$foreground" -eq 0 ] && [ "$dry_run" -eq 0 ]; then

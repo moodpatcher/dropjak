@@ -94,8 +94,13 @@ fi
 status_dir_ok() {
     [ -d "$STATUS_DIR" ] && [ ! -L "$STATUS_DIR" ] || return 1
     if [ "${HV_UPDATE_AGENT_ALLOW_NONROOT_STATE:-0}" != "1" ]; then
-        [ "$(stat -c '%u' "$STATUS_DIR" 2>/dev/null || echo x)" = "0" ] \
-            || return 1
+        if [ "$(stat -c '%u' "$STATUS_DIR" 2>/dev/null || echo x)" != "0" ]; then
+            # The portal entrypoint used to chown the whole state volume; the
+            # status directory must be root-owned. Reclaim it if it is a real
+            # directory (a symlink is rejected above).
+            chown root:root "$STATUS_DIR" 2>/dev/null || return 1
+            chmod 0755 "$STATUS_DIR" 2>/dev/null || true
+        fi
     fi
     return 0
 }
