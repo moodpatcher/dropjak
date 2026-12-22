@@ -144,8 +144,8 @@ remote `main` every 15 minutes. The panel shows the running and available
 versions and commits, the last check, the update steps and the log tail.
 **Check now** requests a fresh check.
 
-An update requires an admin session, the site name typed as confirmation, and
-the password plus the 2FA code when enrolled. The agent then runs the fixed
+An update requires an admin session and the password plus the 2FA code when
+enrolled. The agent then runs the fixed
 `update.sh --yes` and `start.sh --build --rollback-on-fail --yes` commands;
 the portal restarts, so the browser session ends and host SSH may close.
 The panel warns about this; have the provider console ready for a first

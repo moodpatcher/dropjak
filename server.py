@@ -3704,23 +3704,6 @@ class Handler(BaseHTTPRequestHandler):
                 },
             )
 
-        expected = _effective_site_name(self.gw)
-        provided = data.get("confirm")
-        if not isinstance(provided, str) or provided.strip() != expected:
-            self._audit(
-                "update_request_failed", user=session.user,
-                reason="confirmation_required",
-            )
-            return self._json(
-                400,
-                {
-                    "ok": False,
-                    "error": "type the site name to update",
-                    "code": "update_confirmation",
-                    "confirm_required": True,
-                    "site_name": expected,
-                },
-            )
         if not self._step_up(session, data, "update"):
             return
         if not self._write_update_request("update", session.user):

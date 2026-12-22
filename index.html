@@ -533,8 +533,6 @@
   .update-log{margin:6px 0 0;padding:10px 12px;max-height:300px;overflow:auto;background:#0f172a;color:#dbe4f0;border:1px solid #1e293b;border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
   .update-log:empty{display:none}
   .update-warn{margin:10px 0 0;font-size:12px;line-height:1.5;color:var(--muted)}
-  .update-hint{margin:10px 0 0;font-size:12px;line-height:1.5;color:var(--muted)}
-  .update-hint b{color:var(--ink)}
   .update-spinner{display:inline-block;width:13px;height:13px;border:2px solid var(--line-strong);border-top-color:var(--blue);border-radius:50%;animation:update-spin .8s linear infinite;vertical-align:-2px}
   @keyframes update-spin{to{transform:rotate(360deg)}}
   .admin-nav button{position:relative}
@@ -3292,9 +3290,6 @@ const I18N = {
     'A frissítés újraindítja a portált, ezért a munkamenet megszakad, az SSH pedig bezárulhat. Az update automatikus biztonsági mentést készít. Tartsd kéznél a szolgáltatói konzolt, ha az új verzió nem indulna el.': 'The update restarts the portal, so the session ends and SSH may close. The update makes an automatic backup. Keep the provider console at hand in case the new version does not start.',
     'Az ellenőrzés elindult…': 'The check has started…',
     'A frissítés elindult. A portál újraindul; jelentkezz be újra, és itt látod az eredményt.': 'The update has started. The portal will restart; sign in again and the result will be shown here.',
-    'A beírt név nem egyezik; a frissítés elmaradt.': 'The entered name does not match; the update was not started.',
-    'A frissítéshez írd be a tűzfal nevét:': 'To update, type the firewall name:',
-    'A megerősítéshez a Tűzfal neve beállítást kell beírni. Jelenlegi név:': 'To confirm, type the Firewall name setting. Current name:',
     'A frissítés újraindítja a portált, és a munkamenet megszakad. Folytatod?': 'The update restarts the portal and ends the session. Continue?',
     'A portál újraindul; az oldal kapcsolata megszakadt. Próbálkozom újra…': 'The portal is restarting; the page lost its connection. Retrying…',
     'A frissítési állapot nem érhető el.': 'The update status is unavailable.',
@@ -4415,9 +4410,6 @@ const I18N = {
     'A frissítés újraindítja a portált, ezért a munkamenet megszakad, az SSH pedig bezárulhat. Az update automatikus biztonsági mentést készít. Tartsd kéznél a szolgáltatói konzolt, ha az új verzió nem indulna el.': 'Die Aktualisierung startet das Portal neu; die Sitzung endet und SSH kann sich schließen. Die Aktualisierung erstellt automatisch eine Sicherung. Halte die Anbieterkonsole bereit, falls die neue Version nicht startet.',
     'Az ellenőrzés elindult…': 'Die Prüfung wurde gestartet…',
     'A frissítés elindult. A portál újraindul; jelentkezz be újra, és itt látod az eredményt.': 'Die Aktualisierung wurde gestartet. Das Portal wird neu gestartet; melde dich erneut an, das Ergebnis erscheint hier.',
-    'A beírt név nem egyezik; a frissítés elmaradt.': 'Der eingegebene Name stimmt nicht überein; die Aktualisierung wurde nicht gestartet.',
-    'A frissítéshez írd be a tűzfal nevét:': 'Gib zur Aktualisierung den Firewall-Namen ein:',
-    'A megerősítéshez a Tűzfal neve beállítást kell beírni. Jelenlegi név:': 'Zur Bestätigung gib die Einstellung „Firewall-Name“ ein. Aktueller Name:',
     'A frissítés újraindítja a portált, és a munkamenet megszakad. Folytatod?': 'Die Aktualisierung startet das Portal neu und beendet die Sitzung. Fortsetzen?',
     'A portál újraindul; az oldal kapcsolata megszakadt. Próbálkozom újra…': 'Das Portal wird neu gestartet; die Seitenverbindung ist unterbrochen. Ich versuche es erneut…',
     'A frissítési állapot nem érhető el.': 'Der Aktualisierungsstatus ist nicht verfügbar.',
@@ -5584,7 +5576,6 @@ let totpState = null;           // {ticket, mode, secret, issuer, uri} — in me
 let totpBusy = false;
 
 let auth = null;              // current signed-in state
-let currentSiteName = 'Dropjak'; // last site_name from /api/status
 let motdShown = false;        // the announcement has already appeared in this login
 let selectedRuleIds = [];     // the selected rules, in selection order
 let sessionRevokedNotice = ''; // undo notification of the session view
@@ -5825,7 +5816,6 @@ const API_ERROR_CODES = {
   update_agent_missing: 'A webes frissítés nincs bekapcsolva ezen a szerveren.',
   update_agent_stale: 'Az update agent nem válaszol. Ellenőrizd a timer szolgáltatást a szerveren.',
   update_busy: 'Már fut egy frissítés vagy ellenőrzés; várd meg a végét.',
-  update_confirmation: 'A beírt név nem egyezik; a frissítés elmaradt.',
   update_request_failed: 'A frissítési kérést nem sikerült kiírni a szerveren.',
   update_action: 'Érvénytelen frissítési művelet.'
 };
@@ -6731,7 +6721,6 @@ function applySiteName(raw) {
   const name = String(raw === null || raw === undefined ? '' : raw)
     .trim().slice(0, 64);
   const visible = !!name && name !== 'Dropjak';
-  currentSiteName = visible ? name : 'Dropjak';
   for (const node of [loginSiteName, topbarSiteName]) {
     if (!node) continue;
     node.textContent = visible ? name : '';
@@ -10601,10 +10590,6 @@ function renderUpdate() {
   actions.append(primary);
   card.append(actions);
 
-  card.append(el('p', { class: 'update-hint' },
-    tr('A megerősítéshez a Tűzfal neve beállítást kell beírni. Jelenlegi név:'),
-    ' ', el('b', { text: data.site_name || 'Dropjak' }), '.'));
-
   card.append(el('p', {
     class: 'update-warn',
     text: data.update_running
@@ -10636,23 +10621,11 @@ async function requestUpdateAction(action) {
 
   const data = adminUpdateState || {};
   if (!data.can_update) return;
-  const typed = prompt(tr('A frissítéshez írd be a tűzfal nevét:'), '');
-  if (typed === null) return;
-  const expectedName = String(
-    data.site_name || settingsData().site_name || currentSiteName || 'Dropjak'
-  ).trim();
-  if (typed.trim() !== expectedName) {
-    adminFlash = {
-      text: 'A beírt név nem egyezik; a frissítés elmaradt.', kind: 'err'
-    };
-    renderAdminPanel();
-    return;
-  }
   if (!confirm(tr('A frissítés újraindítja a portált, és a munkamenet megszakad. Folytatod?'))) return;
   const stepUp = await askStepUp(tr('Rendszerfrissítés telepítése'));
   if (!stepUp) return;
   try {
-    await postJson('/api/admin/update', { action: 'update', confirm: typed, ...stepUp });
+    await postJson('/api/admin/update', { action: 'update', ...stepUp });
     adminFlash = {
       text: 'A frissítés elindult. A portál újraindul; jelentkezz be újra, és itt látod az eredményt.',
       kind: 'ok'

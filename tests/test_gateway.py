@@ -8368,8 +8368,7 @@ class AdminHttpTests(unittest.TestCase):
                 encoding="utf-8"))
 
             code, _, body = self.post(
-                "/api/admin/update",
-                {"action": "update", "confirm": "Dropjak"},
+                "/api/admin/update", {"action": "update"},
                 cookie=cookie, source="127.0.0.5",
             )
             self.assertEqual(code, 403, body)
@@ -8377,8 +8376,7 @@ class AdminHttpTests(unittest.TestCase):
 
             code, _, body = self.post(
                 "/api/admin/update",
-                {"action": "update", "confirm": "Dropjak",
-                 "password": "root-jelszo-1"},
+                {"action": "update", "password": "root-jelszo-1"},
                 cookie=cookie, source="127.0.0.5",
             )
             self.assertEqual(code, 202, body)

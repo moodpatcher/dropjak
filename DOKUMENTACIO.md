@@ -32,7 +32,7 @@ This file unifies all Markdown documentation of the project, with the exception 
 _Source: `PROJEKT-ALLAPOT.md` (original title: "Dropjak / hatarvedelem — project status")._
 
 **Document date:** 2026-10-22
-**Live version:** 3.24.0 · **Local working directory:** 3.25.0
+**Live version:** 3.24.0 · **Local working directory:** 3.25.1
 **Live test environment:** see the private operations notes (not in this repository).
 **This document:** a local, contiguous state snapshot; not an installation guide and not a commit.
 
@@ -1193,8 +1193,7 @@ differs from the running image, so a pull without a rebuild is visible as
 unreachable remote is reported without starting anything.
 
 **Update action.** The admin UI requires the admin session, a same-origin
-JSON request, the site name typed as confirmation, and the current password
-plus the 2FA code when enrolled (`_step_up`, the same mechanism as export,
+JSON request, and the current password plus the 2FA code when enrolled (`_step_up`, the same mechanism as export,
 import and reset). The server writes the request and audits
 `update_check_requested`, `update_requested` or `update_request_failed`. The
 agent and a manual `deploy/hv rebuild` share
@@ -1217,15 +1216,15 @@ environment lives in `/etc/dropjak/update-agent.env`; its timer is
 
 ### 11. Testing
 #### 11.1. Local unit and API tests
-The full suite in the 3.25.0 local working directory is **1385 tests**, all OK. Running it in the repository's usual way:
+The full suite in the 3.25.1 local working directory is **1386 tests**, all OK. Running it in the repository's usual way:
 
 ```bash
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-The result of the 2026-12-22 run: 1385 tests OK (161 s). The 2026-10-23 run was 985 tests OK (119 s). The syntax check of the portal's inline JavaScript (`node --check`) is also OK.
+The result of the 2026-12-22 run: 1386 tests OK (160 s). The 2026-10-23 run was 985 tests OK (119 s). The syntax check of the portal's inline JavaScript (`node --check`) is also OK.
 
-The 3.25.0 test groups cover the host update agent (check and update requests, pull/build order, rollback, stale and unknown requests, symlinked status directory), the status parser and derived flags (`test_update_agent`, `test_update_status`), the admin update API (auth, step-up, queued-update precedence) and the update-tab UI wiring and translations. The new test groups of 3.24.0: the multi-port schema and per-index pairing of lists/ranges (`test_tunnels`, `test_tunnel_ui`), mapping expansion and `both` merging (`test_tunnels`, `test_tunnel_agent`), resolution of service rules, their collection membership and fail-closed behavior (`test_gateway`, `test_tunnels`), atomic rewrite and audit of direct `users`/`groups` assignment (`test_tunnels`), lifecycle limits of the referenced service/agent (`test_tunnels`), WAN-only pre-auth rules of public port services and their absence in private/domain/disabled cases (`test_tunnels`), validation of domain services, automatic internal port allocation in the 41000–60999 range and its collision handling (`test_tunnels`), domain target resolution, public/private `/api/proxy/auth` behavior and domain-rule lifecycle limits (`test_tunnels`), as well as the single-network home agent installer and containment check (`test_tunnel_agent`). The admin protection of the service availability test, rejection of unknown/disabled targets, TCP success/rejection/timeout and UDP silence/ICMP cases, the four-mapping limit and concurrency, and the secret-free audit are covered by `test_tunnels`; the single-form panel and the markers of the Test button are covered by `test_tunnel_ui`. Allowing disabling of the referenced service/agent, fail-closed access and session revocation, as well as admin protection, read-only nature and `last_sync` calculation of `GET /api/admin/tunnels/status`, are checked by `test_tunnels`; the status refresh button, the active/disabled pill and the inline error markers are checked by `test_tunnel_ui`.
+The 3.25.x test groups cover the host update agent (check and update requests, pull/build order, rollback, stale and unknown requests, symlinked status directory), the status parser and derived flags (`test_update_agent`, `test_update_status`), the admin update API (auth, step-up, queued-update precedence) and the update-tab UI wiring and translations. The new test groups of 3.24.0: the multi-port schema and per-index pairing of lists/ranges (`test_tunnels`, `test_tunnel_ui`), mapping expansion and `both` merging (`test_tunnels`, `test_tunnel_agent`), resolution of service rules, their collection membership and fail-closed behavior (`test_gateway`, `test_tunnels`), atomic rewrite and audit of direct `users`/`groups` assignment (`test_tunnels`), lifecycle limits of the referenced service/agent (`test_tunnels`), WAN-only pre-auth rules of public port services and their absence in private/domain/disabled cases (`test_tunnels`), validation of domain services, automatic internal port allocation in the 41000–60999 range and its collision handling (`test_tunnels`), domain target resolution, public/private `/api/proxy/auth` behavior and domain-rule lifecycle limits (`test_tunnels`), as well as the single-network home agent installer and containment check (`test_tunnel_agent`). The admin protection of the service availability test, rejection of unknown/disabled targets, TCP success/rejection/timeout and UDP silence/ICMP cases, the four-mapping limit and concurrency, and the secret-free audit are covered by `test_tunnels`; the single-form panel and the markers of the Test button are covered by `test_tunnel_ui`. Allowing disabling of the referenced service/agent, fail-closed access and session revocation, as well as admin protection, read-only nature and `last_sync` calculation of `GET /api/admin/tunnels/status`, are checked by `test_tunnels`; the status refresh button, the active/disabled pill and the inline error markers are checked by `test_tunnel_ui`.
 
 Test files and counts:
 
@@ -1251,7 +1250,7 @@ Test files and counts:
 | `tests/test_audit_ui.py` | 11 | Audit UI event selector, filters. |
 | `tests/test_access_bulk_ui.py` | 4 | Select all / Max buttons, HU/EN/DE labels, selection limit and node check of the maximum hour count. |
 | `tests/test_update_agent.py` | 10 | Host update agent: check/update request handling, pull then build, rollback, stale/unknown requests, status directory safety. |
-| `tests/test_update_status.py` | 12 | Status sanitisation, derived update flags, admin update API and update-tab UI/translations. |
+| `tests/test_update_status.py` | 13 | Status sanitisation, derived update flags, admin update API and update-tab UI/translations. |
 | `tests/test_block_precedence.py` | 9 | Block precedence, pre-DNAT, atomicity. |
 | `tests/test_fail2ban_consistency.py` | 8 | fail2ban state and persistence. |
 | `tests/test_propagation_multi.py` | 7 | Multiple selection, partial revocation, directions. |
@@ -1304,6 +1303,7 @@ The complete, detailed entries are in the [7. Changelog](#valtozasnaplo) section
 | 3.2.1 | 2026-10-21 | Local, not yet deployed: the "hour" unit label for the duration and elimination of the TTL hint repetition. |
 | 3.3.0 | 2026-10-21 | Live: the three fail2ban signals (login, packet count, destination ports) with a fully independent switch; rejection of the 0 threshold and migration of saved 0; removal of the drop master switch; independent ban release. |
 | 3.3.1 | 2026-10-21 | Local, not yet deployed: the shared ban length in the non-switchable "Common settings" group; the reversed key of the validation message; saving an empty/disabled field with the saved value; `login_count`/`drop_count` in the audit; stronger tests. |
+| 3.25.1 | 2026-12-22 | The admin update action no longer asks for the typed firewall name; the step-up password/2FA remains. Spacing and navigation of the update tab are widened. |
 | 3.25.0 | 2026-12-22 | Full-width desktop layout for the signed-in UI (whole viewport, wider admin navigation, responsive rule grid, action bar, readable form widths); `deploy/hv rebuild` delegates to `start.sh --build --rollback-on-fail` and runs detached with a log so an SSH disconnect cannot interrupt it; `update.sh --deploy` one-step Compose update; commit build argument and `COMMIT` file in the image; admin **Rendszerfrissítés** panel with version/commit, update-available state, live steps and log tail; root-side `dropjak-update-agent.timer` (fixed request actions, admin + step-up auth, 10-minute request age, shared lock with manual rebuilds, atomic status file); uninstall/restore lifecycle for the agent; docs and tests. |
 | 3.24.0 | 2026-10-22 | Multi-port tunnel services (lists/ranges, per-index pairing, `both` merging, global listen uniqueness, automatic migration); `service_refs` service rules; direct `users`/`groups` rule assignment; service editor and service rule selector in the UI; playit.gg-like, one-command home agent installer with interactive, numbered network selection (exactly one network; `DROPJAK_NETWORK` / `DROPJAK_NO_PROMPT` for non-interactive mode) and a `delete` operation; label/id-based unique agent container name and multiple agents on one host; public port services with WAN-only pre-auth rules; domain (behind Caddy) tunnel services with automatic internal port allocation and domain-rule lifecycle limits; service availability test for the full portal→WireGuard→DNAT path, and a redesigned agent/service list with one form open at a time; fail-closed behavior of disabling even with a reference, while deletion remains forbidden; agent status refresh (`GET /api/admin/tunnels/status`) and active/disabled/online/offline indication; removal of the "active" tick in the service editor (state handled by the row switch); challenge management of domain tunnel services on the Domains tab; the domain rule selector also offers tunnel domains; the service test result disappears after 60 seconds; the row switch for a domain service does not clear the target port (the partial payload preserves the mapping); 973 tests. |
 
@@ -5505,6 +5505,18 @@ The running version is stored in [`VERSION`](VERSION).
 > the documentation in this repository. Version tracking itself was introduced
 > in 2.9.0.
 
+### [3.25.1] - 2026-12-22
+
+#### Changed
+
+- The admin **Rendszerfrissítés** action no longer asks the admin to type the
+  firewall name. The confirmation warning and the step-up re-authentication
+  (current password, and the 2FA code when enrolled) remain.
+- The update tab and the admin sidebar got more space: wider navigation,
+  larger minimum step-tile widths, and gaps between the metadata, status
+  message, step tiles and actions. Icons and spinners keep a gap from their
+  labels.
+
 ### [3.25.0] - 2026-12-22
 
 #### Added
@@ -5512,8 +5524,8 @@ The running version is stored in [`VERSION`](VERSION).
 - **Web updates (Admin → Rendszerfrissítés).** A separate admin panel shows
   the running version and commit, the available version and commit, the last
   check, the update steps and the log tail, and can request a check or an
-  update. It requires an admin session, the site name typed as confirmation,
-  and the current password plus the 2FA code when enrolled.
+  update. It requires an admin session and the current password plus the 2FA
+  code when enrolled.
 - **Host update agent.** `dropjak-update-agent.timer` runs
   `deploy/update-agent.sh` as root about every 5 seconds. The portal only
   writes `update-request.d/request.ini` (fixed `check`/`update` actions, a 10-minute age
