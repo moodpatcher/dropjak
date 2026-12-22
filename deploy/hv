@@ -5,7 +5,11 @@ set -euo pipefail
 APP=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 BACKUPS=${HV_BACKUPS:-/root/dropjak-backups}
 REBUILD_LOG_DIR=${HV_REBUILD_LOG_DIR:-/root}
-STATE_VOLUME=/var/lib/docker/volumes/dropjak-state/_data
+UPDATE_AGENT_LOCK=${HV_UPDATE_AGENT_LOCK:-/run/dropjak-update-agent.lock}
+STATE_VOLUME_NAME=dropjak-state
+UPDATE_AGENT_ETC=${HV_UPDATE_AGENT_ETC:-/etc/dropjak}
+UPDATE_AGENT_SYSTEMD_DIR=${HV_SYSTEMD_DIR:-/etc/systemd/system}
+UPDATE_AGENT_LOG_DIR=${HV_UPDATE_LOG_DIR:-/root/dropjak-updates}
 
 cd "$APP"
 
@@ -25,6 +29,8 @@ Usage: hv <command>
                     keeps it attached. Other arguments are passed to
                     start.sh (--yes, --dry-run, --timeout,
                     --skip-caddy-validate, ...).
+  update-agent      install/refresh the root-side timer that lets the admin UI
+                    request an update (also installed by `rebuild`)
   edit              edit .env
   services          edit services.json (initial rules/migration; then hv rebuild)
   users             list users
@@ -58,6 +64,116 @@ server_cli() {
         python3 /opt/hatarvedelem/server.py "$@"
 }
 
+# The state volume mountpoint, discovered through Docker so a custom data-root
+# works too.
+state_volume_dir() {
+    command -v docker >/dev/null 2>&1 || return 0
+    docker volume inspect "$STATE_VOLUME_NAME" \
+        --format '{{.Mountpoint}}' 2>/dev/null || true
+}
+
+# A path that is safe to embed in a systemd unit without quoting surprises.
+safe_unit_path() {
+    [[ "$1" =~ ^[A-Za-z0-9_./:@+-]+$ ]]
+}
+
+# Install (or refresh) the root-side timer that lets the admin UI request an
+# update. The portal only writes a request file into the shared state volume;
+# the agent runs fixed commands (update.sh --yes, then start.sh --build
+# --rollback-on-fail --yes) and writes the status back.
+ensure_update_agent() {
+    if [ "${HV_UPDATE_AGENT_SKIP:-0}" = "1" ]; then
+        return 0
+    fi
+    if [ "${HV_UPDATE_AGENT_FORCE:-0}" != "1" ] \
+        && { ! command -v systemctl >/dev/null 2>&1 \
+             || [ ! -d /run/systemd/system ]; }; then
+        echo "WARNING: systemd is not available; the web update agent was not installed" >&2
+        return 0
+    fi
+    local state_dir env_file service timer
+    state_dir="$(state_volume_dir)"
+    if [ -z "$state_dir" ] || [ ! -d "$state_dir" ]; then
+        # The named volume is created by the first start; make it now so the
+        # agent can be installed before that start.
+        docker volume create "$STATE_VOLUME_NAME" >/dev/null 2>&1 || true
+        state_dir="$(state_volume_dir)"
+    fi
+    if [ -z "$state_dir" ] || [ ! -d "$state_dir" ]; then
+        echo "WARNING: cannot find the $STATE_VOLUME_NAME volume; the web update agent was not installed" >&2
+        return 0
+    fi
+    if ! safe_unit_path "$APP" || ! safe_unit_path "$state_dir" \
+        || ! safe_unit_path "$UPDATE_AGENT_LOG_DIR"; then
+        echo "WARNING: the checkout, state or log path contains characters that are unsafe for a systemd unit; the web update agent was not installed" >&2
+        return 0
+    fi
+    if ! git -C "$APP" rev-parse --git-dir >/dev/null 2>&1; then
+        echo "WARNING: $APP is not a git checkout; the web update agent cannot check or pull" >&2
+        return 0
+    fi
+    if ! install -d -m 0755 "$UPDATE_AGENT_ETC" 2>/dev/null \
+        || ! install -d -m 0700 "$UPDATE_AGENT_LOG_DIR" 2>/dev/null; then
+        echo "WARNING: cannot create $UPDATE_AGENT_ETC or $UPDATE_AGENT_LOG_DIR; the web update agent was not installed" >&2
+        return 0
+    fi
+
+    env_file="$UPDATE_AGENT_ETC/update-agent.env"
+    service="$UPDATE_AGENT_SYSTEMD_DIR/dropjak-update-agent.service"
+    timer="$UPDATE_AGENT_SYSTEMD_DIR/dropjak-update-agent.timer"
+    install -d -m 0755 "$UPDATE_AGENT_SYSTEMD_DIR" 2>/dev/null || return 0
+
+    if ! {
+        printf 'HV_CHECKOUT=%s\n' "$APP"
+        printf 'HV_STATE_DIR=%s\n' "$state_dir"
+        printf 'HV_UPDATE_LOG_DIR=%s\n' "$UPDATE_AGENT_LOG_DIR"
+    } >"$env_file"; then
+        echo "WARNING: cannot write $env_file; the web update agent was not installed" >&2
+        return 0
+    fi
+    chmod 0644 "$env_file" || true
+
+    cat >"$service" <<EOF
+[Unit]
+Description=Dropjak — web-triggered update agent
+Documentation=file://$APP/README.md
+# The portal writes update-request.ini into the state volume; this agent
+# validates it and runs the fixed update commands. Docker and git must be
+# ready before it can do anything useful.
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=$env_file
+ExecStart=/bin/bash "$APP/deploy/update-agent.sh"
+TimeoutStartSec=3600
+Nice=10
+EOF
+
+    cat >"$timer" <<'EOF'
+[Unit]
+Description=Dropjak — poll for web update requests
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=5s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+EOF
+
+    chmod 0644 "$service" "$timer" || true
+    systemctl daemon-reload || true
+    if systemctl enable --now dropjak-update-agent.timer >/dev/null 2>&1; then
+        echo "web update agent installed (dropjak-update-agent.timer)"
+    else
+        echo "WARNING: the web update agent unit was written, but the timer could not be enabled" >&2
+    fi
+    return 0
+}
+
 # Careful rebuild: start.sh does the preflight, the host-network build, the
 # health wait and the rollback. The firewall load closes host SSH, so by
 # default the run is detached with its output in a log file: neither a
@@ -84,6 +200,22 @@ rebuild() {
     if [ "$dry_run" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
         echo "ERROR: hv rebuild must be run as root: sudo $0 rebuild" >&2
         exit 1
+    fi
+
+    if [ "$dry_run" -eq 0 ]; then
+        # The web update agent uses the same lock. A manual rebuild must not
+        # race an update started from the admin UI (and vice versa).
+        if command -v flock >/dev/null 2>&1; then
+            if exec 8>"$UPDATE_AGENT_LOCK" 2>/dev/null; then
+                flock -w 30 8 || {
+                    echo "ERROR: the update agent is still running (lock: $UPDATE_AGENT_LOCK)" >&2
+                    exit 1
+                }
+            else
+                echo "WARNING: cannot open the update lock $UPDATE_AGENT_LOCK; continuing without it" >&2
+            fi
+        fi
+        ensure_update_agent
     fi
 
     if [ "$foreground" -eq 0 ] && [ "$dry_run" -eq 0 ]; then
@@ -150,6 +282,20 @@ case "${1:-}" in
         shift
         rebuild "$@"
         ;;
+    update-agent)
+        if [ "$(id -u)" -ne 0 ]; then
+            echo "ERROR: hv update-agent must be run as root: sudo $0 update-agent" >&2
+            exit 1
+        fi
+        ensure_update_agent
+        state_dir="$(state_volume_dir)"
+        if [ -n "$state_dir" ]; then
+            echo "status file: $state_dir/update-status.ini"
+        fi
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl list-timers dropjak-update-agent.timer --no-pager 2>/dev/null || true
+        fi
+        ;;
     edit)
         editor=${EDITOR:-}
         if [ -z "$editor" ]; then
@@ -200,11 +346,12 @@ case "${1:-}" in
         # The complete state: users.json, rules.json, groups.json, audit log
         # and the rotated log files. .lock files may also be included; these
         # are harmless on restore.
-        if [ -d "$STATE_VOLUME" ]; then
-            tar -czf "$BACKUPS/dropjak-state-$ts.tar.gz" -C "$STATE_VOLUME" .
+        state_dir="$(state_volume_dir)"
+        if [ -n "$state_dir" ] && [ -d "$state_dir" ]; then
+            tar -czf "$BACKUPS/dropjak-state-$ts.tar.gz" -C "$state_dir" .
             state_backup="$BACKUPS/dropjak-state-$ts.tar.gz"
         else
-            echo "WARNING: state volume not found: $STATE_VOLUME" >&2
+            echo "WARNING: state volume not found: $STATE_VOLUME_NAME" >&2
             state_backup=""
         fi
         chmod 600 "$BACKUPS/hatarvedelem-$ts.tar.gz"

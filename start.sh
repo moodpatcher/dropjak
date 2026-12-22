@@ -256,7 +256,9 @@ else
 fi
 [[ "$PORT" =~ ^[0-9]+$ ]] || die "invalid PORT: $PORT"
 
-BUILD_CMD="DOCKER_BUILDKIT=0 docker build --network host -t $COMPOSE_IMAGE ."
+BUILD_COMMIT="$(git -C "$INSTALL_DIR" rev-parse HEAD 2>/dev/null || true)"
+[[ -n "$BUILD_COMMIT" ]] || BUILD_COMMIT="unknown"
+BUILD_CMD="DOCKER_BUILDKIT=0 docker build --network host --build-arg DROPJAK_COMMIT=$BUILD_COMMIT -t $COMPOSE_IMAGE ."
 
 # ---------------------------------------------------------------- summary
 
@@ -567,6 +569,7 @@ start_compose() {
     # Compose cannot grant BuildKit the network.host entitlement.
     info "building $COMPOSE_IMAGE on the host network"
     ( cd -- "$INSTALL_DIR" && run env DOCKER_BUILDKIT=0 docker build --network host \
+        --build-arg "DROPJAK_COMMIT=$BUILD_COMMIT" \
         -t "$COMPOSE_IMAGE" . ) || die "the image build failed; nothing was started"
   fi
 

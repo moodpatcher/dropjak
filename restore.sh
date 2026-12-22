@@ -361,6 +361,31 @@ restore_git() {
   esac
 }
 
+# A commit from before the web update feature has no deploy/update-agent.sh.
+# Its systemd timer would keep failing against the restored checkout, so
+# remove it. Newer restored checkouts keep the existing installation.
+update_agent_after_restore() {
+  [[ ! -f "$SCRIPT_DIR/deploy/update-agent.sh" ]] || return 0
+  info "the restored checkout predates the web update agent; removing its timer"
+  if [[ $DRY_RUN -eq 1 ]]; then
+    printf '[dry-run] systemctl disable --now dropjak-update-agent.timer\n'
+    printf '[dry-run] rm -f %q\n' "$SYSTEMD_DIR/dropjak-update-agent.service"
+    printf '[dry-run] rm -f %q\n' "$SYSTEMD_DIR/dropjak-update-agent.timer"
+    printf '[dry-run] rm -f %q\n' "${HV_UPDATE_AGENT_ETC:-/etc/dropjak}/update-agent.env"
+    printf '[dry-run] systemctl daemon-reload\n'
+    return 0
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl disable --now dropjak-update-agent.timer >/dev/null 2>&1 || true
+  fi
+  rm -f -- "$SYSTEMD_DIR/dropjak-update-agent.service" \
+         "$SYSTEMD_DIR/dropjak-update-agent.timer" \
+         "${HV_UPDATE_AGENT_ETC:-/etc/dropjak}/update-agent.env"
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload || warn "systemctl daemon-reload failed"
+  fi
+}
+
 # Replace a file or directory with the copy from the staging directory.
 replace_path() {
   local source="$1" target="$2"
@@ -439,6 +464,8 @@ restore_state_into() {
     printf '[dry-run] tar -xzf %q -C <staging> --numeric-owner\n' "$archive"
     printf '[dry-run] find %q -mindepth 1 -delete\n' "$target"
     printf '[dry-run] cp -a -- <staging>/. %q/\n' "$target"
+    printf '[dry-run] rm -f -- %q\n' "$target/update-request.d/request.ini"
+    printf '[dry-run] rm -f -- %q\n' "$target/update-status.d/status.ini"
     return 0
   fi
   stage="$(mktemp -d)" || die "cannot create a staging directory"
@@ -447,6 +474,11 @@ restore_state_into() {
   mkdir -p -- "$target"
   find "$target" -mindepth 1 -delete || die "cannot empty $target"
   cp -a -- "$stage/." "$target/" || die "cannot copy the state into $target"
+  # A request captured in the archive must not trigger an update after the
+  # restore; the agent ignores stale requests too, but remove it explicitly.
+  # The status is stale as well: the agent writes a fresh one on its next run.
+  rm -f -- "$target/update-request.d/request.ini" \
+           "$target/update-status.d/status.ini"
 }
 
 restore_state() {
@@ -492,8 +524,10 @@ restore_image() {
       ;;
     build)
       warn "neither ${M_TAG:-a pre-update tag} nor the recorded image exists; rebuilding $M_IMAGE from the restored checkout (host network)"
-      ( cd -- "$SCRIPT_DIR" && run env DOCKER_BUILDKIT=0 docker build --network host -t "$M_IMAGE" . ) \
-        || die "the rebuild failed; build it by hand: DOCKER_BUILDKIT=0 docker build --network host -t $M_IMAGE . && ./start.sh"
+      ( cd -- "$SCRIPT_DIR" && run env DOCKER_BUILDKIT=0 docker build --network host \
+          --build-arg "DROPJAK_COMMIT=$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null || echo unknown)" \
+          -t "$M_IMAGE" . ) \
+        || die "the rebuild failed; build it by hand: DOCKER_BUILDKIT=0 docker build --network host --build-arg DROPJAK_COMMIT=unknown -t $M_IMAGE . && ./start.sh"
       ;;
   esac
 }
@@ -679,6 +713,7 @@ EOF
   safety_backup
   stop_portal
   restore_git
+  update_agent_after_restore
   restore_config
   restore_state
   restore_image

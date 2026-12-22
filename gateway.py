@@ -48,6 +48,7 @@ import tunnel as tunnel_mod
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 VERSION_PATH = os.path.join(BASE, "VERSION")
+COMMIT_PATH = os.path.join(BASE, "COMMIT")
 
 
 def _read_version() -> str:
@@ -59,7 +60,18 @@ def _read_version() -> str:
     return value if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value) else "0.0.0"
 
 
+def _read_commit() -> str:
+    """The commit baked into the image at build time (empty when unknown)."""
+    try:
+        with open(COMMIT_PATH, encoding="utf-8") as fh:
+            value = fh.read().strip()
+    except OSError:
+        return ""
+    return value if re.fullmatch(r"[0-9a-f]{7,40}", value) else ""
+
+
 APP_VERSION = _read_version()
+APP_COMMIT = _read_commit()
 
 
 def _env_int(name: str, default: int, minimum: int = 0) -> int:

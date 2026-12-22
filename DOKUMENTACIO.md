@@ -32,7 +32,7 @@ This file unifies all Markdown documentation of the project, with the exception 
 _Source: `PROJEKT-ALLAPOT.md` (original title: "Dropjak / hatarvedelem — project status")._
 
 **Document date:** 2026-10-22
-**Live version:** 3.24.0 · **Local working directory:** 3.24.0
+**Live version:** 3.24.0 · **Local working directory:** 3.25.0
 **Live test environment:** see the private operations notes (not in this repository).
 **This document:** a local, contiguous state snapshot; not an installation guide and not a commit.
 
@@ -672,11 +672,18 @@ git clone git@github.com:moodpatcher/dropjak.git
 cd dropjak
 ./configure.sh              # interfaces, networks and the first admin account -> .env (0600)
 sudo ./docker/setup-host.sh
-DOCKER_BUILDKIT=0 docker build --network host -t dropjak:2 .
+DOCKER_BUILDKIT=0 docker build --network host \
+  --build-arg DROPJAK_COMMIT="$(git rev-parse HEAD)" -t dropjak:2 .
 docker compose up -d
 docker compose ps
 docker compose logs -f dropjak
 ```
+
+The `--build-arg DROPJAK_COMMIT` is optional: the image records the commit in
+`/opt/hatarvedelem/COMMIT`, and the admin update panel uses it to notice when
+a pulled checkout is newer than the running image. Without it the image
+records `unknown` and only remote updates are detected. `start.sh --build`
+(and therefore `hv rebuild`) always passes it.
 
 `configure.sh` lists the available interfaces and first asks whether this is a
 single-NIC host (default: yes when there is no private IPv4 interface besides
@@ -823,7 +830,8 @@ For Docker, from the checkout (equivalent to `sudo ./deploy/hv rebuild`):
 
 ```bash
 git pull
-DOCKER_BUILDKIT=0 docker build --network host -t dropjak:2 .
+DOCKER_BUILDKIT=0 docker build --network host \
+  --build-arg DROPJAK_COMMIT="$(git rev-parse HEAD)" -t dropjak:2 .
 docker compose up -d --force-recreate
 ```
 
@@ -988,7 +996,8 @@ Compose rebuild:
 ```bash
 # Docker deployment: sudo ./update.sh --deploy --yes
 # (or the same careful rebuild on its own: sudo deploy/hv rebuild)
-DOCKER_BUILDKIT=0 docker build --network host -t dropjak:2 .
+DOCKER_BUILDKIT=0 docker build --network host \
+  --build-arg DROPJAK_COMMIT="$(git rev-parse HEAD)" -t dropjak:2 .
 docker compose up -d --force-recreate
 
 # Native deployment: re-run the installer with the same arguments
@@ -1150,17 +1159,73 @@ every grant: over SSH, run it detached
 (`nohup ./restore.sh --yes > /root/dropjak-restore.log 2>&1 &`) and
 re-authorize TCP 22 in the portal afterwards.
 
+#### 10.12. Web updates
+The admin panel has a separate **Rendszerfrissítés** item. It shows the
+running version and commit, the available version and commit, the last check,
+the current update stage and the log tail, and it can request a check or an
+update. Updates are available for Docker Compose installations; native
+installations do not have the host agent and the panel reports it as
+unavailable.
+
+**Host agent.** `sudo ./deploy/hv update-agent` installs (or refreshes) a
+root-side systemd timer; `deploy/hv rebuild` also installs it. The timer runs
+`deploy/update-agent.sh` about every 5 seconds. The portal (UID 999) cannot
+run Docker or git; it only writes `update-request.d/request.ini` into the state volume:
+`action=check|update`, `requested_by`, `created_at`. The agent validates the
+request (the two actions only, a 10-minute age limit), removes it, and runs a
+**fixed** command line: `update.sh --yes` (backup and `git pull --ff-only`),
+then `start.sh --build --rollback-on-fail --yes` (preflight, host-network
+build with the commit build argument, health wait, image rollback). It never
+evaluates request content as shell code. The status is written atomically to
+`update-status.d/status.ini` in the same volume; the portal only exposes sanitised
+fields to the admin UI. Update logs are in `/root/dropjak-updates`.
+
+The agent runs as root from systemd, so the checkout needs non-interactive
+access to `origin` (for example a deploy key); the portal cannot supply git
+credentials. The agent's checks and updates use the same `git fetch` and
+`git pull --ff-only` path as a manual update.
+
+**Checks.** The agent fetches `origin main` every 15 minutes (the admin's
+**Ellenőrzés most** button requests an immediate check) and compares the
+checkout commit with `origin/main`. It also marks a checkout whose commit
+differs from the running image, so a pull without a rebuild is visible as
+"Újraépítés" rather than "Naprakész". A diverged branch, a failed fetch or an
+unreachable remote is reported without starting anything.
+
+**Update action.** The admin UI requires the admin session, a same-origin
+JSON request, the site name typed as confirmation, and the current password
+plus the 2FA code when enrolled (`_step_up`, the same mechanism as export,
+import and reset). The server writes the request and audits
+`update_check_requested`, `update_requested` or `update_request_failed`. The
+agent and a manual `deploy/hv rebuild` share
+`/run/dropjak-update-agent.lock`, so they cannot run at the same time. An
+abandoned `updating` status is turned into an interrupted error on the next
+agent run.
+
+**Restart and recovery.** The update restarts the portal; the browser session
+ends and host SSH may close when the dynamic sets are flushed. Sign in again
+on the portal and re-authorize TCP 22. A failed new image is rolled back to
+the pre-update image by `start.sh`; a full state rollback is `restore.sh`.
+The panel warns about this and the update creates an automatic backup. Keep
+the provider console ready for a first upgrade.
+
+**Lifecycle.** `uninstall.sh` removes the agent units, its environment file
+and `/root/dropjak-updates`. Restoring a commit from before the agent removes
+the units; a restored state archive's pending request is discarded. The agent
+environment lives in `/etc/dropjak/update-agent.env`; its timer is
+`dropjak-update-agent.timer`.
+
 ### 11. Testing
 #### 11.1. Local unit and API tests
-The full suite in the 3.24.0 local working directory is **985 tests**, all OK. Running it in the repository's usual way:
+The full suite in the 3.25.0 local working directory is **1385 tests**, all OK. Running it in the repository's usual way:
 
 ```bash
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-The result of the 2026-10-23 run: 985 tests OK (119 s). The syntax check of the portal's inline JavaScript (`node --check`) is also OK.
+The result of the 2026-12-22 run: 1385 tests OK (161 s). The 2026-10-23 run was 985 tests OK (119 s). The syntax check of the portal's inline JavaScript (`node --check`) is also OK.
 
-The new test groups of 3.24.0: the multi-port schema and per-index pairing of lists/ranges (`test_tunnels`, `test_tunnel_ui`), mapping expansion and `both` merging (`test_tunnels`, `test_tunnel_agent`), resolution of service rules, their collection membership and fail-closed behavior (`test_gateway`, `test_tunnels`), atomic rewrite and audit of direct `users`/`groups` assignment (`test_tunnels`), lifecycle limits of the referenced service/agent (`test_tunnels`), WAN-only pre-auth rules of public port services and their absence in private/domain/disabled cases (`test_tunnels`), validation of domain services, automatic internal port allocation in the 41000–60999 range and its collision handling (`test_tunnels`), domain target resolution, public/private `/api/proxy/auth` behavior and domain-rule lifecycle limits (`test_tunnels`), as well as the single-network home agent installer and containment check (`test_tunnel_agent`). The admin protection of the service availability test, rejection of unknown/disabled targets, TCP success/rejection/timeout and UDP silence/ICMP cases, the four-mapping limit and concurrency, and the secret-free audit are covered by `test_tunnels`; the single-form panel and the markers of the Test button are covered by `test_tunnel_ui`. Allowing disabling of the referenced service/agent, fail-closed access and session revocation, as well as admin protection, read-only nature and `last_sync` calculation of `GET /api/admin/tunnels/status`, are checked by `test_tunnels`; the status refresh button, the active/disabled pill and the inline error markers are checked by `test_tunnel_ui`.
+The 3.25.0 test groups cover the host update agent (check and update requests, pull/build order, rollback, stale and unknown requests, symlinked status directory), the status parser and derived flags (`test_update_agent`, `test_update_status`), the admin update API (auth, step-up, queued-update precedence) and the update-tab UI wiring and translations. The new test groups of 3.24.0: the multi-port schema and per-index pairing of lists/ranges (`test_tunnels`, `test_tunnel_ui`), mapping expansion and `both` merging (`test_tunnels`, `test_tunnel_agent`), resolution of service rules, their collection membership and fail-closed behavior (`test_gateway`, `test_tunnels`), atomic rewrite and audit of direct `users`/`groups` assignment (`test_tunnels`), lifecycle limits of the referenced service/agent (`test_tunnels`), WAN-only pre-auth rules of public port services and their absence in private/domain/disabled cases (`test_tunnels`), validation of domain services, automatic internal port allocation in the 41000–60999 range and its collision handling (`test_tunnels`), domain target resolution, public/private `/api/proxy/auth` behavior and domain-rule lifecycle limits (`test_tunnels`), as well as the single-network home agent installer and containment check (`test_tunnel_agent`). The admin protection of the service availability test, rejection of unknown/disabled targets, TCP success/rejection/timeout and UDP silence/ICMP cases, the four-mapping limit and concurrency, and the secret-free audit are covered by `test_tunnels`; the single-form panel and the markers of the Test button are covered by `test_tunnel_ui`. Allowing disabling of the referenced service/agent, fail-closed access and session revocation, as well as admin protection, read-only nature and `last_sync` calculation of `GET /api/admin/tunnels/status`, are checked by `test_tunnels`; the status refresh button, the active/disabled pill and the inline error markers are checked by `test_tunnel_ui`.
 
 Test files and counts:
 
@@ -1185,6 +1250,8 @@ Test files and counts:
 | `tests/test_revocation_lock_scope.py` | 12 | Lock scope, concurrent authorization/revocation. |
 | `tests/test_audit_ui.py` | 11 | Audit UI event selector, filters. |
 | `tests/test_access_bulk_ui.py` | 4 | Select all / Max buttons, HU/EN/DE labels, selection limit and node check of the maximum hour count. |
+| `tests/test_update_agent.py` | 10 | Host update agent: check/update request handling, pull then build, rollback, stale/unknown requests, status directory safety. |
+| `tests/test_update_status.py` | 12 | Status sanitisation, derived update flags, admin update API and update-tab UI/translations. |
 | `tests/test_block_precedence.py` | 9 | Block precedence, pre-DNAT, atomicity. |
 | `tests/test_fail2ban_consistency.py` | 8 | fail2ban state and persistence. |
 | `tests/test_propagation_multi.py` | 7 | Multiple selection, partial revocation, directions. |
@@ -1237,6 +1304,7 @@ The complete, detailed entries are in the [7. Changelog](#valtozasnaplo) section
 | 3.2.1 | 2026-10-21 | Local, not yet deployed: the "hour" unit label for the duration and elimination of the TTL hint repetition. |
 | 3.3.0 | 2026-10-21 | Live: the three fail2ban signals (login, packet count, destination ports) with a fully independent switch; rejection of the 0 threshold and migration of saved 0; removal of the drop master switch; independent ban release. |
 | 3.3.1 | 2026-10-21 | Local, not yet deployed: the shared ban length in the non-switchable "Common settings" group; the reversed key of the validation message; saving an empty/disabled field with the saved value; `login_count`/`drop_count` in the audit; stronger tests. |
+| 3.25.0 | 2026-12-22 | Full-width desktop layout for the signed-in UI (whole viewport, wider admin navigation, responsive rule grid, action bar, readable form widths); `deploy/hv rebuild` delegates to `start.sh --build --rollback-on-fail` and runs detached with a log so an SSH disconnect cannot interrupt it; `update.sh --deploy` one-step Compose update; commit build argument and `COMMIT` file in the image; admin **Rendszerfrissítés** panel with version/commit, update-available state, live steps and log tail; root-side `dropjak-update-agent.timer` (fixed request actions, admin + step-up auth, 10-minute request age, shared lock with manual rebuilds, atomic status file); uninstall/restore lifecycle for the agent; docs and tests. |
 | 3.24.0 | 2026-10-22 | Multi-port tunnel services (lists/ranges, per-index pairing, `both` merging, global listen uniqueness, automatic migration); `service_refs` service rules; direct `users`/`groups` rule assignment; service editor and service rule selector in the UI; playit.gg-like, one-command home agent installer with interactive, numbered network selection (exactly one network; `DROPJAK_NETWORK` / `DROPJAK_NO_PROMPT` for non-interactive mode) and a `delete` operation; label/id-based unique agent container name and multiple agents on one host; public port services with WAN-only pre-auth rules; domain (behind Caddy) tunnel services with automatic internal port allocation and domain-rule lifecycle limits; service availability test for the full portal→WireGuard→DNAT path, and a redesigned agent/service list with one form open at a time; fail-closed behavior of disabling even with a reference, while deletion remains forbidden; agent status refresh (`GET /api/admin/tunnels/status`) and active/disabled/online/offline indication; removal of the "active" tick in the service editor (state handled by the row switch); challenge management of domain tunnel services on the Domains tab; the domain rule selector also offers tunnel domains; the service test result disappears after 60 seconds; the row switch for a domain service does not clear the target port (the partial payload preserves the mapping); 973 tests. |
 
 ### 13. Progress and open points
@@ -1293,6 +1361,7 @@ The complete, detailed entries are in the [7. Changelog](#valtozasnaplo) section
 | `deploy/dropjak.nft` | Complete nftables template with seven placeholders. |
 | `deploy/dropjak.service`, `deploy/dropjak-helper.service`, `deploy/dropjak-firewall.service`, `deploy/dropjak-boot.service`, `deploy/dropjak-boot.nft` | Systemd units and the early boot table. |
 | `deploy/hv`, `DOKUMENTACIO.md` ([2.](#telepites)) | Docker operational helper and local guide. |
+| `deploy/update-agent.sh` | Root-side systemd timer agent for updates requested from the admin UI (10.12). |
 | `DOKUMENTACIO.md` ([3.6](#audit-naplo), [3.3](#host-szabalyok)) | Audit and host/SSH rules. |
 | `DOKUMENTACIO.md` ([3.5](#propagacios-matrix), [3.4](#gyujtoszabalyok)) | Invariants/mutation matrix and collection semantics. |
 | `DOKUMENTACIO.md` ([3.2](#totp-2fa), [3.1](#fiokigenyles)) | 2FA and account requests. |
@@ -1300,6 +1369,7 @@ The complete, detailed entries are in the [7. Changelog](#valtozasnaplo) section
 | `tests/test_gateway.py`, `tests/test_live_cli.py`, `tests/test_revocation*.py` | Basic, CLI, revocation and lock scope. |
 | `tests/test_host_service_guard.py`, `tests/test_block_*.py` | Host guard and block/pre-auth. |
 | `tests/test_fail2ban_*.py`, `tests/test_audit_*.py` | fail2ban and audit. |
+| `tests/test_update_agent.py`, `tests/test_update_status.py` | Web update agent, status parser and update-tab wiring. |
 | `tests/test_propagation_multi.py`, `tests/test_installer.py`, `tests/e2e_vm.py` | Multiple selection, installer, live E2E. |
 | `tests/test_update.py`, `tests/test_ops_scripts.py`, `tests/test_uninstall.py` | Operator scripts with stub `docker`/`systemctl`: manifest, preflight, stop order, restore selection. |
 | `tests/test_privhelper.py`, `tests/privhelper_netns.py` | Privileged helper: command set, client, restarts, entrypoint, units, digests; real nft in a user namespace. |
@@ -1416,6 +1486,7 @@ hv stop        # graceful stop (stop.sh); the firewall stays loaded
 hv start       # careful start with preflight and health wait (start.sh)
 hv rebuild     # careful rebuild (preflight, build, health wait, rollback);
                # over SSH it continues detached: /root/dropjak-rebuild-*.log
+hv update-agent # install/refresh the host-side agent for Admin → Rendszerfrissítés
 hv where       # this page
 ```
 
@@ -5433,6 +5504,61 @@ The running version is stored in [`VERSION`](VERSION).
 > Entries before 2.9.0 were reconstructed retroactively from git history and
 > the documentation in this repository. Version tracking itself was introduced
 > in 2.9.0.
+
+### [3.25.0] - 2026-12-22
+
+#### Added
+
+- **Web updates (Admin → Rendszerfrissítés).** A separate admin panel shows
+  the running version and commit, the available version and commit, the last
+  check, the update steps and the log tail, and can request a check or an
+  update. It requires an admin session, the site name typed as confirmation,
+  and the current password plus the 2FA code when enrolled.
+- **Host update agent.** `dropjak-update-agent.timer` runs
+  `deploy/update-agent.sh` as root about every 5 seconds. The portal only
+  writes `update-request.d/request.ini` (fixed `check`/`update` actions, a 10-minute age
+  limit) into the state volume; the agent runs the fixed
+  `update.sh --yes` and `start.sh --build --rollback-on-fail --yes` commands
+  and writes an atomic `update-status.d/status.ini`. The agent and a manual rebuild
+  share `/run/dropjak-update-agent.lock`; the request and status formats are
+  never sourced or evaluated as shell code. Logs: `/root/dropjak-updates`.
+- **Commit identity in the image.** `DROPJAK_COMMIT` is passed as a build
+  argument and recorded in `/opt/hatarvedelem/COMMIT` and the image labels;
+  the panel uses it to report a pulled checkout that is newer than the
+  running image as a pending rebuild.
+- **New tests:** `tests/test_update_agent.py` (request handling, update,
+  rollback, stale/unknown requests) and `tests/test_update_status.py`
+  (status sanitisation, derived flags, UI wiring and translations).
+
+#### Changed
+
+- **Full-width desktop layout.** The signed-in shell uses the whole viewport
+  instead of a centred 1180px card; the header, admin navigation, rule grid,
+  spacing and typography scale with the monitor. Admin forms keep a readable
+  width while tables and dashboards span the panel.
+- **`deploy/hv rebuild` is careful and SSH-safe.** It delegates to
+  `start.sh --build --rollback-on-fail` and runs detached by default with a
+  log in `/root/dropjak-rebuild-*.log`; `--foreground` keeps it attached.
+  This does not depend on `SSH_CONNECTION`, which `sudo` may strip.
+  `update.sh --deploy` performs backup, pull and this rebuild in one step.
+- **Build fallbacks** in `update.sh`, `restore.sh`, the README and the
+  installation guide pass the commit build argument.
+
+#### Security and operations
+
+- The update request is admin-only, same-origin JSON, audited
+  (`update_check_requested`, `update_requested`, `update_request_failed`) and
+  step-up authenticated. The agent rejects stale requests and only accepts
+  the two fixed actions.
+- The update restarts the portal: the browser session ends and host SSH may
+  close when the dynamic sets are flushed. Sign in again and re-authorize
+  TCP 22. A failed new image is rolled back; `restore.sh` is the full state
+  rollback. The panel warns and the update creates an automatic backup.
+- `uninstall.sh` removes the agent units, environment file and logs; restoring
+  a checkout without the agent removes its units, and a restored state drops
+  a pending request.
+- The feature is available for Docker Compose deployments; native
+  installations do not have the host agent.
 
 ### [Unreleased] - 2026-10-23
 

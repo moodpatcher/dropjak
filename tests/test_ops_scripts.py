@@ -43,6 +43,8 @@ case "$1" in
     echo {IMAGE_ID} ;;
   images) for tag in ${{STUB_TAGS:-}}; do echo "$tag"; done ;;
   inspect) echo "running healthy" ;;
+  volume)
+    if [ "${{2:-}}" = "inspect" ]; then echo "${{STUB_VOLUME_DIR:-/tmp}}"; fi ;;
 esac
 exit 0
 """
@@ -288,7 +290,8 @@ class StartScriptTests(OpsBase):
                                  env={"STUB_NO_IMAGE": "1"})
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(
-            "DOCKER_BUILDKIT=0 docker build --network host -t dropjak:2 .",
+            "DOCKER_BUILDKIT=0 docker build --network host "
+            "--build-arg DROPJAK_COMMIT=unknown -t dropjak:2 .",
             result.stderr)
 
     def test_build_flag_builds_on_the_host_network(self) -> None:
@@ -297,6 +300,7 @@ class StartScriptTests(OpsBase):
                                  env={"STUB_NO_IMAGE": "1"})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("env DOCKER_BUILDKIT=0 docker build --network host "
+                      "--build-arg DROPJAK_COMMIT=unknown "
                       "-t dropjak:2 .", result.stdout)
 
     def test_caddy_validate_can_be_skipped(self) -> None:
@@ -566,6 +570,9 @@ exit "${{STUB_START_RC:-0}}"
             "PATH": f"{self.hvbin}:{self.bin}:"
                     f"{os.environ.get('PATH', '/usr/bin:/bin')}",
             "HV_REBUILD_LOG_DIR": str(self.logs),
+            "HV_UPDATE_AGENT_LOCK": str(self.dir / "update-agent.lock"),
+            # The tests must not install a real systemd unit on the test host.
+            "HV_UPDATE_AGENT_SKIP": "1",
         }
         if env:
             environment.update(env)
@@ -645,6 +652,46 @@ exit "${{STUB_START_RC:-0}}"
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("must be run as root", result.stderr)
         self.assertFalse(self.start_log.exists())
+
+    def test_update_agent_installs_the_timer(self) -> None:
+        volume = self.dir / "volume"
+        volume.mkdir()
+        etc = self.dir / "etc"
+        updates = self.dir / "updates"
+        subprocess.run(
+            ["git", "init", "-q", str(self.checkout)],
+            check=True, capture_output=True, timeout=30,
+        )
+        result = self.run_hv(
+            "update-agent",
+            env={
+                "HV_UPDATE_AGENT_SKIP": "0",
+                "HV_UPDATE_AGENT_FORCE": "1",
+                "HV_UPDATE_AGENT_ETC": str(etc),
+                "HV_UPDATE_LOG_DIR": str(updates),
+                "STUB_VOLUME_DIR": str(volume),
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        env_file = etc / "update-agent.env"
+        service = self.units / "dropjak-update-agent.service"
+        timer = self.units / "dropjak-update-agent.timer"
+        self.assertTrue(env_file.is_file(), result.stdout + result.stderr)
+        self.assertTrue(service.is_file(), result.stdout + result.stderr)
+        self.assertTrue(timer.is_file(), result.stdout + result.stderr)
+        env_text = env_file.read_text(encoding="utf-8")
+        self.assertIn(f"HV_CHECKOUT={self.checkout}", env_text)
+        self.assertIn(f"HV_STATE_DIR={volume}", env_text)
+        self.assertIn(f"HV_UPDATE_LOG_DIR={updates}", env_text)
+        service_text = service.read_text(encoding="utf-8")
+        self.assertIn(f'ExecStart=/bin/bash "{self.checkout}/deploy/update-agent.sh"',
+                      service_text)
+        self.assertIn(f"EnvironmentFile={env_file}", service_text)
+        timer_text = timer.read_text(encoding="utf-8")
+        self.assertIn("OnUnitActiveSec=5s", timer_text)
+        calls = self.stub_calls()
+        self.assertIn("systemctl daemon-reload", calls)
+        self.assertIn("systemctl enable --now dropjak-update-agent.timer", calls)
 
 
 class InstallerCopiesOpsScripts(unittest.TestCase):

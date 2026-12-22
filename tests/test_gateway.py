@@ -8326,6 +8326,84 @@ class AdminHttpTests(unittest.TestCase):
         conn.close()
         return json.loads(body)
 
+    def test_admin_update_status_and_requests(self) -> None:
+        old_state_dir = gateway.STATE_DIR
+        gateway.STATE_DIR = self.tmp.name
+        status_path = (Path(self.tmp.name) / server.UPDATE_STATUS_DIR
+                       / server.UPDATE_STATUS_NAME)
+        request_path = (Path(self.tmp.name) / server.UPDATE_REQUEST_DIR
+                        / server.UPDATE_REQUEST_NAME)
+        status_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            now = int(time.time())
+            status_path.write_text(
+                "agent=1\nstate=available\nstage=check\n"
+                "update_available=1\n"
+                f"current_commit={'a' * 40}\n"
+                f"remote_commit={'b' * 40}\n"
+                "current_version=3.24.0\n"
+                "remote_version=3.25.0\n"
+                "branch=main\n"
+                f"checked_at={now}\n",
+                encoding="utf-8",
+            )
+            cookie = self.admin_cookie()
+
+            code, _, body = self.get(
+                "/api/admin/update", cookie=cookie, source="127.0.0.5"
+            )
+            self.assertEqual(code, 200, body)
+            data = json.loads(body)
+            self.assertTrue(data["configured"])
+            self.assertTrue(data["update_available"])
+            self.assertTrue(data["can_update"])
+            self.assertEqual(data["running_version"], gateway.APP_VERSION)
+
+            code, _, body = self.post(
+                "/api/admin/update", {"action": "check"},
+                cookie=cookie, source="127.0.0.5",
+            )
+            self.assertEqual(code, 202, body)
+            self.assertIn("action=check", request_path.read_text(
+                encoding="utf-8"))
+
+            code, _, body = self.post(
+                "/api/admin/update",
+                {"action": "update", "confirm": "Dropjak"},
+                cookie=cookie, source="127.0.0.5",
+            )
+            self.assertEqual(code, 403, body)
+            self.assertEqual(json.loads(body)["code"], "step_up_required")
+
+            code, _, body = self.post(
+                "/api/admin/update",
+                {"action": "update", "confirm": "Dropjak",
+                 "password": "root-jelszo-1"},
+                cookie=cookie, source="127.0.0.5",
+            )
+            self.assertEqual(code, 202, body)
+            text = request_path.read_text(encoding="utf-8")
+            self.assertIn("action=update", text)
+            self.assertIn("requested_by=root", text)
+
+            # A check must not overwrite the queued update before the agent
+            # consumes it.
+            code, _, body = self.post(
+                "/api/admin/update", {"action": "check"},
+                cookie=cookie, source="127.0.0.5",
+            )
+            self.assertEqual(code, 409, body)
+            self.assertEqual(json.loads(body)["code"], "update_busy")
+            self.assertIn("action=update", request_path.read_text(
+                encoding="utf-8"))
+        finally:
+            gateway.STATE_DIR = old_state_dir
+            for path in (status_path, request_path):
+                try:
+                    path.unlink()
+                except FileNotFoundError:
+                    pass
+
     # -- two-factor login --------------------------------------------------
 
     def password_login(self, user: str, password: str, source: str = "127.0.0.1"):

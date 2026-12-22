@@ -36,6 +36,8 @@ SYSTEMD_UNITS=(
   "dropjak-helper.service"
   "dropjak-firewall.service"
   "dropjak-boot.service"
+  "dropjak-update-agent.service"
+  "dropjak-update-agent.timer"
   "hatarvedelem.service"
   "hatarvedelem-firewall.service"
   "hatarvedelem-boot.service"
@@ -45,6 +47,7 @@ HOST_FILES=(
   "/etc/nftables/dropjak-boot.nft"
   "/etc/nftables/hatarvedelem-boot.nft"
   "/etc/sysctl.d/90-dropjak.conf"
+  "/etc/dropjak/update-agent.env"
 )
 
 ASSUME_YES=0
@@ -387,6 +390,14 @@ for file in "${HOST_FILES[@]}"; do
     info "$file not found, skipped"
   fi
 done
+
+if [[ -d /root/dropjak-updates ]]; then
+  info "removing the update agent logs: /root/dropjak-updates"
+  run rm -rf -- /root/dropjak-updates
+fi
+if [[ -d /etc/dropjak ]]; then
+  run rmdir --ignore-fail-on-non-empty /etc/dropjak 2>/dev/null || true
+fi
 
 if [[ -d "$APP_DIR" ]]; then
   if [[ "$INSTALL_DIR" == "$APP_DIR" ]]; then

@@ -506,6 +506,39 @@
   .admin-head h2{font-size:clamp(17px,1.1vw,21px)}
   .admin-head p{margin:3px 0 0;font-size:clamp(12px,.8vw,13px);color:var(--muted);line-height:1.45}
   .admin-head button{margin-left:auto;flex:0 0 auto;padding:9px 14px;font-size:13px}
+  /* Admin → Update: live state, step strip and the update log. */
+  .update-card{margin:0 0 14px;padding:14px 16px;background:var(--soft);border:1px solid var(--line);border-radius:10px}
+  .update-card-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px}
+  .update-card-head h3{margin:0;font-size:13.5px}
+  .update-card-head .status-pill{margin-left:auto}
+  .update-meta{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;margin:0;font-size:12.5px}
+  .update-meta dt{color:var(--muted)}
+  .update-meta dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+  .update-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .update-actions .spacer{margin-left:auto}
+  .update-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin:0 0 14px;padding:0;list-style:none}
+  .update-step{padding:9px 11px;background:var(--card);border:1px solid var(--line);border-radius:8px;font-size:12px;color:var(--muted)}
+  .update-step b{display:block;margin-bottom:2px;font-size:12.5px;color:var(--ink)}
+  .update-step.current{border-color:var(--blue-line);background:var(--blue-bg);color:var(--blue)}
+  .update-step.current b{color:var(--blue)}
+  .update-step.done{border-color:var(--green-line);background:var(--green-bg);color:var(--green)}
+  .update-step.done b{color:var(--green)}
+  .update-step.failed{border-color:var(--red-line);background:var(--red-bg);color:var(--red)}
+  .update-step.failed b{color:var(--red)}
+  .update-step .n{display:inline-block;margin-right:5px;font-weight:700;font-variant-numeric:tabular-nums}
+  .update-log-wrap{margin-top:12px}
+  .update-log-wrap summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--ink)}
+  .update-log{margin:6px 0 0;padding:10px 12px;max-height:300px;overflow:auto;background:#0f172a;color:#dbe4f0;border:1px solid #1e293b;border-radius:8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+  .update-log:empty{display:none}
+  .update-warn{margin:10px 0 0;font-size:12px;line-height:1.5;color:var(--muted)}
+  .update-spinner{display:inline-block;width:13px;height:13px;border:2px solid var(--line-strong);border-top-color:var(--blue);border-radius:50%;animation:update-spin .8s linear infinite;vertical-align:-2px}
+  @keyframes update-spin{to{transform:rotate(360deg)}}
+  .admin-nav button{position:relative}
+  .admin-update-badge{position:absolute;right:8px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 2px var(--soft)}
+  .admin-update-badge.busy{background:var(--amber);animation:update-pulse 1.4s ease-in-out infinite}
+  @keyframes update-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .status-pill.err{color:var(--red);background:var(--red-bg);border-color:var(--red-line)}
+  .status-pill.err .dot{background:var(--red)}
   .admin-flash{margin:0 0 12px;padding:9px 11px;font-size:12.5px;border-radius:8px;border:1px solid var(--line-strong);background:var(--soft);color:#444}
   .admin-flash.err{background:var(--red-bg);border-color:var(--red-line);color:var(--red)}
   .admin-flash.ok{background:var(--green-bg);border-color:var(--green-line);color:var(--green)}
@@ -942,6 +975,14 @@
     .admin-nav{flex:0 0 auto;flex-direction:row;overflow:auto;border-right:0;border-bottom:1px solid var(--line);padding:6px}
     .admin-nav button{width:auto;white-space:nowrap}
     .admin-panel{padding:12px}
+    .update-card{padding:12px}
+    .update-card-head .status-pill{margin-left:0}
+    .update-meta{grid-template-columns:1fr;gap:0}
+    .update-meta dt{margin-top:8px;font-size:11px;font-weight:700;letter-spacing:.03em;text-transform:uppercase}
+    .update-meta dd{margin-top:1px}
+    .update-actions .spacer{display:none}
+    .update-actions{justify-content:stretch}
+    .update-actions button{width:100%}
     .form-grid{grid-template-columns:1fr}
     .rule-search{flex-basis:100%;max-width:none}
     .rule-count{margin-left:0}
@@ -1470,6 +1511,7 @@
         <button type="button" data-admin="drops"><span class="nav-ico" data-icon="drops" aria-hidden="true"></span><span data-i18n="Drop napló">Drop napló</span></button>
         <button type="button" data-admin="fail2ban"><span class="nav-ico" data-icon="fail2ban" aria-hidden="true"></span><span data-i18n="Fail2ban">Fail2ban</span></button>
         <button type="button" data-admin="logs"><span class="nav-ico" data-icon="logs" aria-hidden="true"></span><span data-i18n="Naplók">Naplók</span></button>
+        <button type="button" data-admin="update"><span class="nav-ico" data-icon="refresh" aria-hidden="true"></span><span data-i18n="Rendszerfrissítés">Rendszerfrissítés</span><span class="admin-update-badge" id="admin-update-badge" hidden></span></button>
         <button type="button" data-admin="settings"><span class="nav-ico" data-icon="settings" aria-hidden="true"></span><span data-i18n="Beállítások">Beállítások</span></button>
       </aside>
       <div class="admin-panel" id="admin-panel"></div>
@@ -3091,6 +3133,9 @@ const I18N = {
     'admin_rule_updated': 'rule updated',
     'admin_rule_deleted': 'rule deleted',
     'admin_settings_changed': 'firewall settings changed',
+    'update_check_requested': 'update check requested',
+    'update_requested': 'update requested',
+    'update_request_failed': 'update request failed',
     // -- drop log ------------------------------------------------------
     'Drop napló': 'Drop log',
     'Beállítások': 'Settings',
@@ -3192,6 +3237,69 @@ const I18N = {
     'Az Input (host) szabály alapból csak a LAN felől nyit; a „Bármely interfész” a WAN felől, azaz az internetről is elérhetővé teszi a portot.': 'An Input (host) entry opens only from the LAN by default; “Any interface” also makes the port reachable from the WAN, that is, from the internet.',
     'A domain szabály a kiválasztott proxy-bejegyzéseket nyitja meg; ilyenkor az irány nem értelmezett.': 'A domain rule opens the selected proxy entries; the direction is not interpreted in that case.',
     'A tűzfalbeállítások mentve.': 'Firewall settings saved.',
+    // -- Admin: update ------------------------------------------------
+    'Rendszerfrissítés': 'System update',
+    'Rendszerfrissítés folyamatban': 'System update in progress',
+    'Rendszerfrissítés elérhető': 'System update available',
+    'A webes frissítés nincs bekapcsolva.': 'Web updates are not enabled.',
+    'Nincs még ellenőrzés.': 'No check yet.',
+    'Rendszerfrissítés keresése…': 'Checking for system updates…',
+    'Naprakész.': 'Up to date.',
+    'Rendszerfrissítés elérhető.': 'System update available.',
+    'A helyi kód eltér a távolitól.': 'The local code has diverged from the remote.',
+    'Az ellenőrzés nem sikerült.': 'The check failed.',
+    'Rendszerfrissítés folyamatban…': 'System update in progress…',
+    'A frissítés elkészült.': 'The update is complete.',
+    'A frissítés nem sikerült.': 'The update failed.',
+    'Az új verzió nem indult el; az előző fut.': 'The new version did not start; the previous one is running.',
+    'Ez a telepítés nem támogatja a webes frissítést.': 'This installation does not support web updates.',
+    'Ismeretlen állapot.': 'Unknown state.',
+    'Ellenőrzés': 'Check',
+    'Az elérhető verzió ellenőrzése.': 'Check for an available version.',
+    'Mentés és letöltés': 'Backup and pull',
+    'Biztonsági mentés, majd git pull.': 'Back up, then git pull.',
+    'Újraépítés és indítás': 'Rebuild and start',
+    'Az új image felépítése és indítása.': 'Build and start the new image.',
+    'Kész': 'Done',
+    'A frissítés befejeződött.': 'The update has finished.',
+    'Verzió, elérhető frissítés és a telepítés állapota.': 'Version, available update and installation state.',
+    'A webes frissítés nincs bekapcsolva': 'Web updates are not enabled',
+    'A felületről indított frissítéshez a szerveren futó update agent szükséges. Telepítsd a hoston, a dropjak checkoutban:': 'Updating from the UI requires the update agent on the host. Install it on the host, in the dropjak checkout:',
+    'Az agent systemd timerrel fut, és csak a jóváhagyott update lépéseket hajtja végre. Compose-telepítésnél érhető el; natív telepítésnél nem.': 'The agent runs from a systemd timer and only performs the approved update steps. It is available for Compose deployments, not native installations.',
+    'Verzió és állapot': 'Version and state',
+    'Futó verzió': 'Running version',
+    'Elérhető verzió': 'Available version',
+    'Checkout commit': 'Checkout commit',
+    'Utolsó ellenőrzés': 'Last check',
+    'Utolsó frissítés': 'Last update',
+    'Részletek': 'Details',
+    'A letöltött kód újabb, mint a futó image; újraépítés szükséges.': 'The pulled code is newer than the running image; a rebuild is required.',
+    'Az update agent nem válaszol. Ellenőrizd a dropjak-update-agent.timer szolgáltatást a szerveren.': 'The update agent is not responding. Check the dropjak-update-agent.timer service on the server.',
+    'A checkout nem fast-forwardolható a távoli main ágra. Rendezd a helyi változásokat a szerveren.': 'The checkout cannot be fast-forwarded to the remote main branch. Resolve the local changes on the server.',
+    'Az új verzió nem indult el; az előző image fut tovább. Nézd meg a naplót.': 'The new version did not start; the previous image keeps running. See the log.',
+    'A frissítés nem sikerült. Nézd meg a naplót, majd próbáld újra.': 'The update failed. See the log, then try again.',
+    'Frissítési napló': 'Update log',
+    'Ellenőrzés most': 'Check now',
+    'Naprakész': 'Up to date',
+    'Rendszerfrissítés telepítése': 'Install system update',
+    'Újraépítés': 'Rebuild',
+    'A frissítés fut. A portál újraindulásakor az oldal kapcsolata megszakadhat; jelentkezz be újra, és itt látod az eredményt.': 'The update is running. The page may lose its connection when the portal restarts; sign in again and the result will be shown here.',
+    'A frissítés újraindítja a portált, ezért a munkamenet megszakad, az SSH pedig bezárulhat. Az update automatikus biztonsági mentést készít. Tartsd kéznél a szolgáltatói konzolt, ha az új verzió nem indulna el.': 'The update restarts the portal, so the session ends and SSH may close. The update makes an automatic backup. Keep the provider console at hand in case the new version does not start.',
+    'Az ellenőrzés elindult…': 'The check has started…',
+    'A frissítés elindult. A portál újraindul; jelentkezz be újra, és itt látod az eredményt.': 'The update has started. The portal will restart; sign in again and the result will be shown here.',
+    'A beírt név nem egyezik; a frissítés elmaradt.': 'The entered name does not match; the update was not started.',
+    'A frissítéshez írd be az oldal nevét:': 'To update, type the site name:',
+    'A frissítés újraindítja a portált, és a munkamenet megszakad. Folytatod?': 'The update restarts the portal and ends the session. Continue?',
+    'A portál újraindul; az oldal kapcsolata megszakadt. Próbálkozom újra…': 'The portal is restarting; the page lost its connection. Retrying…',
+    'A frissítési állapot nem érhető el.': 'The update status is unavailable.',
+    'Az állapot betöltése…': 'Loading status…',
+    'A webes frissítés nincs bekapcsolva ezen a szerveren.': 'Web updates are not enabled on this server.',
+    'Az update agent nem válaszol. Ellenőrizd a timer szolgáltatást a szerveren.': 'The update agent is not responding. Check the timer service on the server.',
+    'Már fut egy frissítés vagy ellenőrzés; várd meg a végét.': 'An update or check is already running; wait for it to finish.',
+    'A frissítési kérést nem sikerült kiírni a szerveren.': 'The update request could not be written on the server.',
+    'Érvénytelen frissítési művelet.': 'Invalid update action.',
+    'Az ellenőrzés nem indult el.': 'The check did not start.',
+    'A frissítés nem indult el.': 'The update did not start.',
     // -- Fail2ban ------------------------------------------------------
     'Fail2ban': 'Fail2ban',
     'Sikertelen belépések tiltása forrás-IP szerint · a lista 5 másodpercenként frissül': 'Banning failed sign-ins by source IP · the list refreshes every 5 seconds',
@@ -4147,6 +4255,9 @@ const I18N = {
     'admin_rule_updated': 'Regel aktualisiert',
     'admin_rule_deleted': 'Regel gelöscht',
     'admin_settings_changed': 'Firewall-Einstellungen geändert',
+    'update_check_requested': 'Aktualisierungsprüfung angefordert',
+    'update_requested': 'Aktualisierung angefordert',
+    'update_request_failed': 'Aktualisierungsanfrage fehlgeschlagen',
     // -- Drop-Protokoll -----------------------------------------------
     'Drop napló': 'Drop-Protokoll',
     'Beállítások': 'Einstellungen',
@@ -4248,6 +4359,69 @@ const I18N = {
     'Az Input (host) szabály alapból csak a LAN felől nyit; a „Bármely interfész” a WAN felől, azaz az internetről is elérhetővé teszi a portot.': 'Ein Eingang-(Host-)Eintrag öffnet standardmäßig nur aus dem LAN; „Jede Schnittstelle“ macht den Port auch aus dem WAN, also aus dem Internet, erreichbar.',
     'A domain szabály a kiválasztott proxy-bejegyzéseket nyitja meg; ilyenkor az irány nem értelmezett.': 'Eine Domain-Regel öffnet die gewählten Proxy-Einträge; die Richtung wird dabei nicht ausgewertet.',
     'A tűzfalbeállítások mentve.': 'Firewall-Einstellungen gespeichert.',
+    // -- Admin: update ------------------------------------------------
+    'Rendszerfrissítés': 'Systemaktualisierung',
+    'Rendszerfrissítés folyamatban': 'Systemaktualisierung läuft',
+    'Rendszerfrissítés elérhető': 'Systemaktualisierung verfügbar',
+    'A webes frissítés nincs bekapcsolva.': 'Web-Aktualisierungen sind nicht aktiviert.',
+    'Nincs még ellenőrzés.': 'Noch keine Prüfung.',
+    'Rendszerfrissítés keresése…': 'Suche nach Systemaktualisierung…',
+    'Naprakész.': 'Aktuell.',
+    'Rendszerfrissítés elérhető.': 'Systemaktualisierung verfügbar.',
+    'A helyi kód eltér a távolitól.': 'Der lokale Code weicht vom Remote-Stand ab.',
+    'Az ellenőrzés nem sikerült.': 'Die Prüfung ist fehlgeschlagen.',
+    'Rendszerfrissítés folyamatban…': 'Systemaktualisierung läuft…',
+    'A frissítés elkészült.': 'Die Aktualisierung ist abgeschlossen.',
+    'A frissítés nem sikerült.': 'Die Aktualisierung ist fehlgeschlagen.',
+    'Az új verzió nem indult el; az előző fut.': 'Die neue Version wurde nicht gestartet; die vorherige läuft.',
+    'Ez a telepítés nem támogatja a webes frissítést.': 'Diese Installation unterstützt keine Web-Aktualisierungen.',
+    'Ismeretlen állapot.': 'Unbekannter Zustand.',
+    'Ellenőrzés': 'Prüfung',
+    'Az elérhető verzió ellenőrzése.': 'Verfügbare Version prüfen.',
+    'Mentés és letöltés': 'Sicherung und Abruf',
+    'Biztonsági mentés, majd git pull.': 'Sicherung, dann git pull.',
+    'Újraépítés és indítás': 'Neu bauen und starten',
+    'Az új image felépítése és indítása.': 'Das neue Image bauen und starten.',
+    'Kész': 'Fertig',
+    'A frissítés befejeződött.': 'Die Aktualisierung ist beendet.',
+    'Verzió, elérhető frissítés és a telepítés állapota.': 'Version, verfügbare Aktualisierung und Installationsstatus.',
+    'A webes frissítés nincs bekapcsolva': 'Web-Aktualisierungen sind nicht aktiviert',
+    'A felületről indított frissítéshez a szerveren futó update agent szükséges. Telepítsd a hoston, a dropjak checkoutban:': 'Für die Aktualisierung aus der Oberfläche ist der Update-Agent auf dem Host erforderlich. Installiere ihn auf dem Host im Dropjak-Checkout:',
+    'Az agent systemd timerrel fut, és csak a jóváhagyott update lépéseket hajtja végre. Compose-telepítésnél érhető el; natív telepítésnél nem.': 'Der Agent läuft über einen systemd-Timer und führt nur die freigegebenen Aktualisierungsschritte aus. Er ist für Compose-Installationen verfügbar, nicht für native Installationen.',
+    'Verzió és állapot': 'Version und Status',
+    'Futó verzió': 'Laufende Version',
+    'Elérhető verzió': 'Verfügbare Version',
+    'Checkout commit': 'Checkout-Commit',
+    'Utolsó ellenőrzés': 'Letzte Prüfung',
+    'Utolsó frissítés': 'Letzte Aktualisierung',
+    'Részletek': 'Details',
+    'A letöltött kód újabb, mint a futó image; újraépítés szükséges.': 'Der abgerufene Code ist neuer als das laufende Image; ein Neubau ist erforderlich.',
+    'Az update agent nem válaszol. Ellenőrizd a dropjak-update-agent.timer szolgáltatást a szerveren.': 'Der Update-Agent antwortet nicht. Prüfe den Dienst dropjak-update-agent.timer auf dem Server.',
+    'A checkout nem fast-forwardolható a távoli main ágra. Rendezd a helyi változásokat a szerveren.': 'Der Checkout kann nicht auf den Remote-Branch main fast-forwarded werden. Bereinige die lokalen Änderungen auf dem Server.',
+    'Az új verzió nem indult el; az előző image fut tovább. Nézd meg a naplót.': 'Die neue Version wurde nicht gestartet; das vorherige Image läuft weiter. Siehe Protokoll.',
+    'A frissítés nem sikerült. Nézd meg a naplót, majd próbáld újra.': 'Die Aktualisierung ist fehlgeschlagen. Siehe Protokoll und versuche es erneut.',
+    'Frissítési napló': 'Aktualisierungsprotokoll',
+    'Ellenőrzés most': 'Jetzt prüfen',
+    'Naprakész': 'Aktuell',
+    'Rendszerfrissítés telepítése': 'Systemaktualisierung installieren',
+    'Újraépítés': 'Neu bauen',
+    'A frissítés fut. A portál újraindulásakor az oldal kapcsolata megszakadhat; jelentkezz be újra, és itt látod az eredményt.': 'Die Aktualisierung läuft. Beim Neustart des Portals kann die Seitenverbindung abbrechen; melde dich erneut an, das Ergebnis erscheint hier.',
+    'A frissítés újraindítja a portált, ezért a munkamenet megszakad, az SSH pedig bezárulhat. Az update automatikus biztonsági mentést készít. Tartsd kéznél a szolgáltatói konzolt, ha az új verzió nem indulna el.': 'Die Aktualisierung startet das Portal neu; die Sitzung endet und SSH kann sich schließen. Die Aktualisierung erstellt automatisch eine Sicherung. Halte die Anbieterkonsole bereit, falls die neue Version nicht startet.',
+    'Az ellenőrzés elindult…': 'Die Prüfung wurde gestartet…',
+    'A frissítés elindult. A portál újraindul; jelentkezz be újra, és itt látod az eredményt.': 'Die Aktualisierung wurde gestartet. Das Portal wird neu gestartet; melde dich erneut an, das Ergebnis erscheint hier.',
+    'A beírt név nem egyezik; a frissítés elmaradt.': 'Der eingegebene Name stimmt nicht überein; die Aktualisierung wurde nicht gestartet.',
+    'A frissítéshez írd be az oldal nevét:': 'Gib zur Aktualisierung den Seitennamen ein:',
+    'A frissítés újraindítja a portált, és a munkamenet megszakad. Folytatod?': 'Die Aktualisierung startet das Portal neu und beendet die Sitzung. Fortsetzen?',
+    'A portál újraindul; az oldal kapcsolata megszakadt. Próbálkozom újra…': 'Das Portal wird neu gestartet; die Seitenverbindung ist unterbrochen. Ich versuche es erneut…',
+    'A frissítési állapot nem érhető el.': 'Der Aktualisierungsstatus ist nicht verfügbar.',
+    'Az állapot betöltése…': 'Status wird geladen…',
+    'A webes frissítés nincs bekapcsolva ezen a szerveren.': 'Web-Aktualisierungen sind auf diesem Server nicht aktiviert.',
+    'Az update agent nem válaszol. Ellenőrizd a timer szolgáltatást a szerveren.': 'Der Update-Agent antwortet nicht. Prüfe den Timer-Dienst auf dem Server.',
+    'Már fut egy frissítés vagy ellenőrzés; várd meg a végét.': 'Es läuft bereits eine Aktualisierung oder Prüfung; warte auf das Ende.',
+    'A frissítési kérést nem sikerült kiírni a szerveren.': 'Die Aktualisierungsanfrage konnte auf dem Server nicht geschrieben werden.',
+    'Érvénytelen frissítési művelet.': 'Ungültige Aktualisierungsaktion.',
+    'Az ellenőrzés nem indult el.': 'Die Prüfung wurde nicht gestartet.',
+    'A frissítés nem indult el.': 'Die Aktualisierung wurde nicht gestartet.',
     // -- Fail2ban ------------------------------------------------------
     'Fail2ban': 'Fail2ban',
     'Sikertelen belépések tiltása forrás-IP szerint · a lista 5 másodpercenként frissül': 'Sperre fehlgeschlagener Anmeldungen nach Quell-IP · die Liste aktualisiert sich alle 5 Sekunden',
@@ -5403,6 +5577,7 @@ let totpState = null;           // {ticket, mode, secret, issuer, uri} — in me
 let totpBusy = false;
 
 let auth = null;              // current signed-in state
+let currentSiteName = 'Dropjak'; // last site_name from /api/status
 let motdShown = false;        // the announcement has already appeared in this login
 let selectedRuleIds = [];     // the selected rules, in selection order
 let sessionRevokedNotice = ''; // undo notification of the session view
@@ -5417,6 +5592,13 @@ let banPollTimer = null;      // watching for the ban to be lifted
 let adminTabName = 'users';
 let adminState = null;
 let adminFlash = null;        // {text, kind}
+let adminUpdateState = null;  // sanitised host-agent status from /api/admin/update
+let adminUpdateTimer = null;  // poll on the update tab / during an update
+let adminUpdateLoading = false;
+let adminUpdateError = '';
+let adminUpdateRequestedUntil = 0; // an action was queued; poll until this time
+let adminUpdateRenderSignature = '';
+let adminUpdateLogOpen = null;   // null: follow the state, otherwise the user's choice
 let adminEdit = null;         // {kind:'user'|'group'|'rule', id:string|null}
 let adminDraft = null;        // preserved form values after an error
 let tunnelDeleteConfirm = null; // {kind:'agent'|'service', id, agentId?}
@@ -5632,7 +5814,13 @@ function minutesOf(seconds) {
 }
 /* Error codes whose text the page owns (Hungarian source, translated by tr()). */
 const API_ERROR_CODES = {
-  https_required: 'Erről a hálózatról csak HTTPS-en lehet belépni. Nyisd meg a portált a https:// címén.'
+  https_required: 'Erről a hálózatról csak HTTPS-en lehet belépni. Nyisd meg a portált a https:// címén.',
+  update_agent_missing: 'A webes frissítés nincs bekapcsolva ezen a szerveren.',
+  update_agent_stale: 'Az update agent nem válaszol. Ellenőrizd a timer szolgáltatást a szerveren.',
+  update_busy: 'Már fut egy frissítés vagy ellenőrzés; várd meg a végét.',
+  update_confirmation: 'A beírt név nem egyezik; a frissítés elmaradt.',
+  update_request_failed: 'A frissítési kérést nem sikerült kiírni a szerveren.',
+  update_action: 'Érvénytelen frissítési művelet.'
 };
 function apiError(data, fallback) {
   if (data && data.code && Object.prototype.hasOwnProperty.call(API_ERROR_CODES, data.code)) {
@@ -6506,6 +6694,11 @@ function endSession(text, ok) {
   adminDraft = null;
   tunnelDeleteConfirm = null;
   stopTimers();
+  stopAdminUpdatePoll();
+  adminUpdateState = null;
+  adminUpdateRequestedUntil = 0;
+  adminUpdateError = '';
+  updateAdminBadge();
   setView('login');
   showAccessMsg('');
   showSessionMsg('');
@@ -6531,6 +6724,7 @@ function applySiteName(raw) {
   const name = String(raw === null || raw === undefined ? '' : raw)
     .trim().slice(0, 64);
   const visible = !!name && name !== 'Dropjak';
+  currentSiteName = visible ? name : 'Dropjak';
   for (const node of [loginSiteName, topbarSiteName]) {
     if (!node) continue;
     node.textContent = visible ? name : '';
@@ -6925,6 +7119,7 @@ function adminSetTab(name) {
   stopSessionTimers();
   stopFirewallTimers();
   stopFail2banTimers();
+  scheduleAdminUpdatePoll(0);
   if (name === 'logs') loadLogs(true);
   else if (name === 'drops') loadDrops();
   else if (name === 'sessions') loadSessions();
@@ -6937,6 +7132,11 @@ function adminSetTab(name) {
         startFirewallPoll();
       }
     });
+  }
+  else if (name === 'update') {
+    adminUpdateRenderSignature = '';
+    adminUpdateLogOpen = null;
+    renderUpdate();
   }
   else return loadAdminState();
 }
@@ -7014,6 +7214,7 @@ const ADMIN_HEAD_ICONS = {
   'Eldobott csomagok': 'drops',
   'Fail2ban': 'fail2ban',
   'Naplók': 'logs',
+  'Rendszerfrissítés': 'refresh',
 };
 function adminHead(title, subtitle, actionLabel, action) {
   const head = el('div', { class: 'admin-head' },
@@ -8823,6 +9024,9 @@ const AUDIT_EVENT_LABELS = {
   config_import_failed: ['Konfiguráció importálása sikertelen', 'Configuration import failed', 'Konfigurationsimport fehlgeschlagen'],
   config_reset: ['Gyári visszaállítás', 'Factory reset', 'Werkseinstellungen'],
   config_reset_failed: ['Gyári visszaállítás sikertelen', 'Factory reset failed', 'Zurücksetzen fehlgeschlagen'],
+  update_check_requested: ['Frissítés-ellenőrzés kérve', 'Update check requested', 'Aktualisierungsprüfung angefordert'],
+  update_requested: ['Frissítés kérve', 'Update requested', 'Aktualisierung angefordert'],
+  update_request_failed: ['Frissítés-kérés elutasítva', 'Update request failed', 'Aktualisierungsanfrage fehlgeschlagen'],
   admin_provision_failed: ['Admin-fiók létrehozása sikertelen', 'Admin provisioning failed', 'Admin-Bereitstellung fehlgeschlagen'],
 
   // command line
@@ -10079,6 +10283,380 @@ function renderSettingSection(kind, entries) {
   section.append(wrap);
   return section;
 }
+/* ============================================================ admin: update */
+
+const UPDATE_STATE_LABELS = {
+  unavailable: 'A webes frissítés nincs bekapcsolva.',
+  idle: 'Nincs még ellenőrzés.',
+  checking: 'Rendszerfrissítés keresése…',
+  up_to_date: 'Naprakész.',
+  available: 'Rendszerfrissítés elérhető.',
+  diverged: 'A helyi kód eltér a távolitól.',
+  check_failed: 'Az ellenőrzés nem sikerült.',
+  updating: 'Rendszerfrissítés folyamatban…',
+  done: 'A frissítés elkészült.',
+  failed: 'A frissítés nem sikerült.',
+  rolled_back: 'Az új verzió nem indult el; az előző fut.',
+  unsupported: 'Ez a telepítés nem támogatja a webes frissítést.',
+  unknown: 'Ismeretlen állapot.'
+};
+const UPDATE_STATE_KIND = {
+  up_to_date: 'ok', done: 'ok',
+  available: 'pending', checking: 'pending', updating: 'pending',
+  failed: 'err', check_failed: 'err', diverged: 'err',
+  unsupported: 'err', rolled_back: 'err',
+  unavailable: 'neutral', idle: 'neutral', unknown: 'neutral'
+};
+const UPDATE_STEPS = [
+  ['check', 'Ellenőrzés', 'Az elérhető verzió ellenőrzése.'],
+  ['backup', 'Mentés és letöltés', 'Biztonsági mentés, majd git pull.'],
+  ['build', 'Újraépítés és indítás', 'Az új image felépítése és indítása.'],
+  ['done', 'Kész', 'A frissítés befejeződött.']
+];
+
+function updateFormatTime(value) {
+  const ts = Number(value);
+  if (!ts) return '—';
+  try {
+    return new Date(ts * 1000).toLocaleString(LOCALES[lang] || 'hu-HU', { hour12: false });
+  } catch (err) {
+    return '—';
+  }
+}
+function updateShortCommit(value) {
+  const commit = String(value || '');
+  return commit ? commit.slice(0, 8) : '—';
+}
+function updateVersion(value) {
+  return value ? 'v' + value : '—';
+}
+function updateStepIndex(data) {
+  if (!data) return -1;
+  if (data.state === 'checking') return 0;
+  if (data.state === 'updating') {
+    if (data.stage === 'build') return 2;
+    if (data.stage === 'done') return 3;
+    return 1;
+  }
+  if (data.state === 'done') return 3;
+  if (data.state === 'up_to_date' || data.state === 'available') return 0;
+  if (['failed', 'rolled_back', 'check_failed', 'diverged', 'unsupported'].includes(data.state)) {
+    if (data.stage === 'build') return 2;
+    if (data.stage === 'backup') return 1;
+    return 0;
+  }
+  return -1;
+}
+function updateAdminBadge() {
+  const badge = document.getElementById('admin-update-badge');
+  if (!badge) return;
+  const data = adminUpdateState;
+  const busy = !!data && (data.update_running || data.state === 'checking');
+  const available = !!data && (data.update_available || data.deploy_pending);
+  badge.hidden = !(busy || available);
+  badge.classList.toggle('busy', busy);
+  const button = badge.closest('button');
+  if (button) {
+    button.title = busy
+      ? tr('Rendszerfrissítés folyamatban')
+      : (available ? tr('Rendszerfrissítés elérhető') : '');
+  }
+}
+function stopAdminUpdatePoll() {
+  if (adminUpdateTimer) {
+    clearTimeout(adminUpdateTimer);
+    adminUpdateTimer = null;
+  }
+}
+function scheduleAdminUpdatePoll(delay) {
+  stopAdminUpdatePoll();
+  if (activeView !== 'admin') return;
+  const data = adminUpdateState;
+  const running = !!data && (data.update_running || data.state === 'checking');
+  const requested = Date.now() < adminUpdateRequestedUntil;
+  const wait = delay !== undefined
+    ? delay
+    : ((running || requested) ? 2000 : (adminTabName === 'update' ? 15000 : 60000));
+  adminUpdateTimer = setTimeout(async () => {
+    adminUpdateTimer = null;
+    if (activeView !== 'admin') return;
+    await loadAdminUpdate(false, true);
+    if (activeView === 'admin') scheduleAdminUpdatePoll();
+  }, wait);
+}
+async function loadAdminUpdate(showLoading, quiet) {
+  const epoch = authEpoch;
+  if (showLoading) {
+    adminUpdateLoading = true;
+    if (adminTabName === 'update') renderUpdate();
+  }
+  try {
+    const res = await fetch('/api/admin/update', { cache: 'no-store' });
+    let data = {};
+    try { data = await res.json(); } catch (err) { /* not JSON */ }
+    if (!res.ok || data.ok === false) {
+      const error = new Error(apiError(data, `HTTP ${res.status}`));
+      error.status = res.status;
+      error.data = data;
+      throw error;
+    }
+    if (epoch !== authEpoch) return;
+    adminUpdateState = data;
+    adminUpdateError = '';
+  } catch (err) {
+    if (epoch !== authEpoch) return;
+    if (adminSessionEnded(err)) return;
+    const restarting = !!adminUpdateState &&
+      (adminUpdateState.update_running || adminUpdateState.state === 'checking'
+        || Date.now() < adminUpdateRequestedUntil);
+    adminUpdateError = restarting
+      ? 'A portál újraindul; az oldal kapcsolata megszakadt. Próbálkozom újra…'
+      : (err.message || 'A frissítési állapot nem érhető el.');
+  } finally {
+    adminUpdateLoading = false;
+    updateAdminBadge();
+    if (activeView === 'admin' && adminTabName === 'update') renderUpdate();
+  }
+}
+function updateStatusPill(data) {
+  const state = (data && data.state) || 'unavailable';
+  const kind = UPDATE_STATE_KIND[state] || 'neutral';
+  const pill = el('span', { class: 'status-pill ' + kind },
+    el('span', { class: 'dot' }),
+    el('span', { text: tr(UPDATE_STATE_LABELS[state] || UPDATE_STATE_LABELS.unknown) })
+  );
+  if (data && (data.update_running || state === 'checking')) {
+    pill.append(' ', el('span', { class: 'update-spinner', 'aria-hidden': 'true' }));
+  }
+  return pill;
+}
+function renderUpdate() {
+  const data = adminUpdateState || {};
+  const pending = Date.now() < adminUpdateRequestedUntil;
+  const signature = JSON.stringify({
+    data, error: adminUpdateError, flash: adminFlash,
+    loading: adminUpdateLoading, pending
+  });
+  if (signature === adminUpdateRenderSignature && adminPanel.childElementCount) return;
+  adminUpdateRenderSignature = signature;
+  const keepScroll = adminPanel.scrollTop;
+  adminPanel.replaceChildren();
+  adminPanel.append(adminHead(
+    'Rendszerfrissítés',
+    'Verzió, elérhető frissítés és a telepítés állapota.',
+    null, null
+  ));
+  const notice = adminNotice(); if (notice) adminPanel.append(notice);
+  if (adminUpdateError) {
+    adminPanel.append(el('div', { class: 'admin-flash err', text: tr(adminUpdateError) }));
+  }
+
+  if (!adminUpdateState) {
+    if (adminUpdateError) return;
+    const loading = el('div', { class: 'update-card' },
+      el('div', { class: 'update-card-head' },
+        el('h3', { text: tr('Verzió és állapot') })),
+      el('p', { class: 'port-hint' },
+        el('span', { class: 'update-spinner', 'aria-hidden': 'true' }),
+        ' ', tr('Az állapot betöltése…')));
+    adminPanel.append(loading);
+    return;
+  }
+
+  if (!data.configured) {
+    const card = el('div', { class: 'update-card' });
+    card.append(el('div', { class: 'update-card-head' },
+      el('h3', { text: tr('A webes frissítés nincs bekapcsolva') })));
+    card.append(el('p', {
+      class: 'port-hint',
+      text: tr('A felületről indított frissítéshez a szerveren futó update agent szükséges. Telepítsd a hoston, a dropjak checkoutban:')
+    }));
+    card.append(el('pre', { class: 'update-log', text: 'sudo ./deploy/hv update-agent' }));
+    card.append(el('p', {
+      class: 'update-warn',
+      text: tr('Az agent systemd timerrel fut, és csak a jóváhagyott update lépéseket hajtja végre. Compose-telepítésnél érhető el; natív telepítésnél nem.')
+    }));
+    adminPanel.append(card);
+    return;
+  }
+
+  const state = data.state || 'unavailable';
+  const card = el('div', { class: 'update-card' });
+  const head = el('div', { class: 'update-card-head' },
+    el('h3', { text: tr('Verzió és állapot') }),
+    updateStatusPill(data)
+  );
+  card.append(head);
+
+  const meta = el('dl', { class: 'update-meta' });
+  const row = (label, ...values) => {
+    meta.append(el('dt', { text: tr(label) }));
+    meta.append(el('dd', {}, ...values));
+  };
+  row('Futó verzió', updateVersion(data.running_version),
+    data.running_commit ? ' · ' + updateShortCommit(data.running_commit) : '');
+  row('Elérhető verzió',
+    data.remote_version ? updateVersion(data.remote_version) : '—',
+    data.remote_commit ? ' · ' + updateShortCommit(data.remote_commit) : '');
+  if (data.current_commit && data.current_commit !== data.running_commit) {
+    row('Checkout commit', updateShortCommit(data.current_commit));
+  }
+  row('Utolsó ellenőrzés', updateFormatTime(data.checked_at));
+  if (data.finished_at) {
+    row('Utolsó frissítés', updateFormatTime(data.finished_at)
+      + (data.update_by ? ' · ' + data.update_by : ''));
+  }
+  if (data.message) row('Részletek', data.message);
+  card.append(meta);
+
+  if (data.update_available) {
+    card.append(el('div', { class: 'admin-flash ok' },
+      tr('Rendszerfrissítés érhető el'), ': ', updateVersion(data.remote_version),
+      data.remote_commit ? ' (' + updateShortCommit(data.remote_commit) + ')' : ''));
+  } else if (data.deploy_pending) {
+    card.append(el('div', {
+      class: 'admin-flash',
+      text: tr('A letöltött kód újabb, mint a futó image; újraépítés szükséges.')
+    }));
+  }
+  if (data.agent_stale) {
+    card.append(el('div', {
+      class: 'admin-flash err',
+      text: tr('Az update agent nem válaszol. Ellenőrizd a dropjak-update-agent.timer szolgáltatást a szerveren.')
+    }));
+  }
+  if (state === 'check_failed' && data.check_error) {
+    card.append(el('div', { class: 'admin-flash err', text: data.check_error }));
+  }
+  if (state === 'diverged') {
+    card.append(el('div', {
+      class: 'admin-flash err',
+      text: tr('A checkout nem fast-forwardolható a távoli main ágra. Rendezd a helyi változásokat a szerveren.')
+    }));
+  }
+  if (state === 'failed' || state === 'rolled_back') {
+    card.append(el('div', {
+      class: 'admin-flash err',
+      text: tr(state === 'rolled_back'
+        ? 'Az új verzió nem indult el; az előző image fut tovább. Nézd meg a naplót.'
+        : 'A frissítés nem sikerült. Nézd meg a naplót, majd próbáld újra.')
+    }));
+  }
+
+  const currentStep = updateStepIndex(data);
+  const failedState = ['failed', 'rolled_back', 'check_failed', 'diverged', 'unsupported'].includes(state);
+  const steps = el('ol', { class: 'update-steps' });
+  UPDATE_STEPS.forEach((step, index) => {
+    let cls = 'update-step';
+    if (state === 'done' || (currentStep > index)) cls += ' done';
+    else if (currentStep === index) {
+      cls += failedState ? ' failed' : (state === 'updating' || state === 'checking' ? ' current' : '');
+      if (state === 'available' || state === 'up_to_date') cls += ' done';
+    }
+    const item = el('li', { class: cls },
+      el('b', {}, el('span', { class: 'n', text: String(index + 1) }), tr(step[1])),
+      el('span', { text: tr(step[2]) })
+    );
+    steps.append(item);
+  });
+  card.append(steps);
+
+  if (data.log_tail) {
+    const details = el('details', { class: 'update-log-wrap' });
+    details.open = adminUpdateLogOpen === null
+      ? (!!data.update_running || failedState)
+      : !!adminUpdateLogOpen;
+    details.addEventListener('toggle', () => { adminUpdateLogOpen = details.open; });
+    details.append(el('summary', { text: tr('Frissítési napló') }));
+    details.append(el('pre', { class: 'update-log', text: data.log_tail }));
+    card.append(details);
+  }
+
+  const actions = el('div', { class: 'update-actions' });
+  const check = el('button', {
+    type: 'button', class: 'ghost small',
+    onclick: () => requestUpdateAction('check')
+  }, uiIcon('refresh', 'btn-ico'), el('span', { text: tr('Ellenőrzés most') }));
+  check.disabled = !!data.update_running || adminUpdateLoading || pending;
+  actions.append(check, el('span', { class: 'spacer' }));
+
+  let label = 'Naprakész';
+  if (data.update_running) label = 'Frissítés folyamatban…';
+  else if (data.update_available) label = 'Rendszerfrissítés telepítése';
+  else if (data.deploy_pending) label = 'Újraépítés';
+  const primary = el('button', {
+    type: 'button',
+    onclick: () => requestUpdateAction('update')
+  }, data.update_running
+    ? el('span', { class: 'update-spinner', 'aria-hidden': 'true' })
+    : null, el('span', { text: tr(label) }));
+  primary.disabled = !data.can_update || adminUpdateLoading || pending;
+  actions.append(primary);
+  card.append(actions);
+
+  card.append(el('p', {
+    class: 'update-warn',
+    text: data.update_running
+      ? tr('A frissítés fut. A portál újraindulásakor az oldal kapcsolata megszakadhat; jelentkezz be újra, és itt látod az eredményt.')
+      : tr('A frissítés újraindítja a portált, ezért a munkamenet megszakad, az SSH pedig bezárulhat. Az update automatikus biztonsági mentést készít. Tartsd kéznél a szolgáltatói konzolt, ha az új verzió nem indulna el.')
+  }));
+  adminPanel.append(card);
+  adminPanel.scrollTop = keepScroll;
+  // Live log: follow the newest lines while the update runs.
+  const logNode = card.querySelector('.update-log');
+  if (logNode) logNode.scrollTop = logNode.scrollHeight;
+}
+async function requestUpdateAction(action) {
+  if (action === 'check') {
+    try {
+      await postJson('/api/admin/update', { action: 'check' });
+      adminFlash = { text: 'Az ellenőrzés elindult…', kind: 'ok' };
+      adminUpdateRequestedUntil = Date.now() + 20000;
+      adminUpdateError = '';
+      renderAdminPanel();
+      scheduleAdminUpdatePoll(400);
+    } catch (err) {
+      if (adminSessionEnded(err)) return;
+      adminFlash = { text: err.message || 'Az ellenőrzés nem indult el.', kind: 'err' };
+      renderAdminPanel();
+    }
+    return;
+  }
+
+  const data = adminUpdateState || {};
+  if (!data.can_update) return;
+  const typed = prompt(tr('A frissítéshez írd be az oldal nevét:'), '');
+  if (typed === null) return;
+  const expectedName = String(
+    data.site_name || settingsData().site_name || currentSiteName || 'Dropjak'
+  ).trim();
+  if (typed.trim() !== expectedName) {
+    adminFlash = {
+      text: 'A beírt név nem egyezik; a frissítés elmaradt.', kind: 'err'
+    };
+    renderAdminPanel();
+    return;
+  }
+  if (!confirm(tr('A frissítés újraindítja a portált, és a munkamenet megszakad. Folytatod?'))) return;
+  const stepUp = await askStepUp(tr('Rendszerfrissítés telepítése'));
+  if (!stepUp) return;
+  try {
+    await postJson('/api/admin/update', { action: 'update', confirm: typed, ...stepUp });
+    adminFlash = {
+      text: 'A frissítés elindult. A portál újraindul; jelentkezz be újra, és itt látod az eredményt.',
+      kind: 'ok'
+    };
+    adminUpdateRequestedUntil = Date.now() + 120000;
+    adminUpdateError = '';
+    renderAdminPanel();
+    scheduleAdminUpdatePoll(500);
+  } catch (err) {
+    if (adminSessionEnded(err)) return;
+    adminFlash = { text: err.message || 'A frissítés nem indult el.', kind: 'err' };
+    renderAdminPanel();
+  }
+}
+
 function renderSettings() {
   const settings = settingsData();
   applySiteName(settings.site_name);
@@ -13732,6 +14310,7 @@ function renderAdminPanel() {
   else if (adminTabName === 'firewall') renderFirewall();
   else if (adminTabName === 'drops') renderDrops();
   else if (adminTabName === 'fail2ban') renderFail2ban();
+  else if (adminTabName === 'update') renderUpdate();
   else if (adminTabName === 'settings') renderSettings();
   else renderLogs();
 }

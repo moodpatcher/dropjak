@@ -1008,6 +1008,146 @@ _FAIL2BAN_CONFIG_KEYS = frozenset({
 # Added after bundle version 2 was released: an older bundle may lack them.
 _FAIL2BAN_OPTIONAL_KEYS = frozenset({"drop_exempt"})
 
+# ------------------------------------------------------------ web update agent
+
+# The host-side update agent (deploy/update-agent.sh) writes this file into
+# the state volume; the portal only writes the request. Both are plain
+# key=value files, never sourced or evaluated.
+UPDATE_REQUEST_DIR = "update-request.d"
+UPDATE_STATUS_DIR = "update-status.d"
+UPDATE_REQUEST_NAME = "request.ini"
+UPDATE_STATUS_NAME = "status.ini"
+UPDATE_STATUS_MAX_BYTES = 128 * 1024
+UPDATE_LOG_MAX_BYTES = 16 * 1024
+UPDATE_STATES = frozenset({
+    "idle", "checking", "up_to_date", "available", "diverged",
+    "check_failed", "updating", "done", "failed", "rolled_back",
+    "unsupported", "unknown",
+})
+UPDATE_STAGES = frozenset({"check", "backup", "build", "done", ""})
+UPDATE_ACTIONS = frozenset({"check", "update"})
+
+
+def _parse_update_status(text: str) -> dict:
+    """Parse and sanitise the host agent's key=value status file."""
+    raw: dict[str, str] = {}
+    for line in text.splitlines()[:256]:
+        if not line or line.startswith("#"):
+            continue
+        key, sep, value = line.partition("=")
+        if not sep:
+            continue
+        raw[key.strip()] = value.strip()
+
+    def printable(name: str, limit: int = 300) -> str:
+        value = "".join(
+            ch for ch in raw.get(name, "") if ch.isprintable()
+        )
+        return value[:limit]
+
+    def matching(name: str, pattern: str, limit: int) -> str:
+        value = printable(name, limit).strip()
+        return value if re.fullmatch(pattern, value) else ""
+
+    def uint(name: str) -> int:
+        value = raw.get(name, "")
+        return int(value) if re.fullmatch(r"[0-9]{1,12}", value) else 0
+
+    def boolean(name: str) -> bool:
+        return raw.get(name, "").strip().lower() in (
+            "1", "true", "yes", "on"
+        )
+
+    state = printable("state", 32)
+    if state not in UPDATE_STATES:
+        state = "unknown" if state else "idle"
+    stage = printable("stage", 32)
+    if stage not in UPDATE_STAGES:
+        stage = ""
+
+    log_tail = ""
+    encoded = raw.get("log_tail_b64", "")
+    if encoded:
+        try:
+            log_tail = base64.b64decode(
+                encoded, validate=True
+            ).decode("utf-8", "replace")[:UPDATE_LOG_MAX_BYTES]
+        except (ValueError, TypeError):
+            log_tail = ""
+
+    return {
+        "agent": 1 if boolean("agent") else 0,
+        "state": state,
+        "stage": stage,
+        "update_available": boolean("update_available"),
+        "current_version": matching(
+            "current_version", r"[0-9A-Za-z.+-]{1,64}", 64
+        ),
+        "remote_version": matching(
+            "remote_version", r"[0-9A-Za-z.+-]{1,64}", 64
+        ),
+        "current_commit": matching(
+            "current_commit", r"[0-9a-fA-F]{7,40}", 40
+        ),
+        "remote_commit": matching(
+            "remote_commit", r"[0-9a-fA-F]{7,40}", 40
+        ),
+        "branch": matching("branch", r"[A-Za-z0-9._/-]{0,128}", 128),
+        "checkout": printable("checkout", 256),
+        "checked_at": uint("checked_at"),
+        "started_at": uint("started_at"),
+        "finished_at": uint("finished_at"),
+        "requested_by": matching(
+            "requested_by", r"[A-Za-z0-9._@-]{0,64}", 64
+        ),
+        "update_by": matching(
+            "update_by", r"[A-Za-z0-9._@-]{0,64}", 64
+        ),
+        "result": printable("result", 64),
+        "message": printable("message", 500),
+        "check_error": printable("check_error", 500),
+        "log_tail": log_tail,
+    }
+
+
+def _update_status_view(
+    data: dict, running_version: str, running_commit: str,
+    configured: bool, now: int,
+) -> dict:
+    """Add the derived flags the UI uses to a sanitised status."""
+    checkout_commit = data.get("current_commit", "")
+    deploy_pending = bool(
+        running_commit
+        and checkout_commit
+        and running_commit.lower() != checkout_commit.lower()
+    )
+    update_available = bool(data.get("update_available"))
+    state = data.get("state") or "unavailable"
+    update_running = state in ("checking", "updating")
+    checked_at = int(data.get("checked_at") or 0)
+    # The agent checks every 15 minutes; a much older timestamp means the
+    # timer is stopped or the agent fails before it can write.
+    agent_stale = bool(
+        configured and checked_at and now - checked_at > 1800
+    )
+    data.update({
+        "configured": configured,
+        "running_version": running_version,
+        "running_commit": running_commit,
+        "checkout_commit": checkout_commit,
+        "deploy_pending": deploy_pending,
+        "update_available": update_available,
+        "update_running": update_running,
+        "agent_stale": agent_stale,
+        "can_update": bool(
+            configured and not update_running and not agent_stale
+            and (update_available or deploy_pending)
+        ),
+    })
+    if not configured:
+        data["state"] = "unavailable"
+    return data
+
 
 class ConfigBundleError(ValueError):
     """The configuration bundle is invalid or unsupported."""
@@ -2442,6 +2582,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._admin_tunnels_status()
         if path == "/api/admin/state":
             return self._admin_state_api()
+        if path == "/api/admin/update":
+            return self._admin_update_api()
         if path == "/api/admin/preview":
             return self._admin_preview()
         if path == "/api/admin/logs":
@@ -3375,6 +3517,236 @@ class Handler(BaseHTTPRequestHandler):
         if self._admin_guard() is None:
             return
         self._json(200, self._admin_state())
+
+    def _update_status_payload(self) -> dict:
+        """The sanitised host-agent status plus the running image identity."""
+        path = os.path.join(
+            gateway.STATE_DIR, UPDATE_STATUS_DIR, UPDATE_STATUS_NAME
+        )
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                text = fh.read(UPDATE_STATUS_MAX_BYTES)
+        except OSError:
+            data = _parse_update_status("")
+            data["state"] = "unavailable"
+            configured = False
+        else:
+            data = _parse_update_status(text)
+            configured = bool(data.get("agent"))
+
+        result = _update_status_view(
+            data, gateway.APP_VERSION, gateway.APP_COMMIT,
+            configured, int(time.time()),
+        )
+        result["site_name"] = _effective_site_name(self.gw)
+        return result
+
+    def _admin_update_api(self) -> None:
+        if self._admin_guard() is None:
+            return
+        self._json(200, {"ok": True, **self._update_status_payload()})
+
+    def _write_update_request(self, action: str, user: str) -> bool:
+        """Queue one fixed host-side action in the shared state volume."""
+        if action not in UPDATE_ACTIONS:
+            return False
+        requested_by = re.sub(r"[^A-Za-z0-9._@-]", "", str(user))[:64] \
+            or "unknown"
+        request_dir = os.path.join(gateway.STATE_DIR, UPDATE_REQUEST_DIR)
+        target = os.path.join(request_dir, UPDATE_REQUEST_NAME)
+        tmp = ""
+        try:
+            if action == "check":
+                # A queued update has priority; do not let a check overwrite
+                # it in the short window before the agent updates the status.
+                try:
+                    with open(
+                        target, "r", encoding="utf-8", errors="replace"
+                    ) as fh:
+                        if re.search(
+                            r"^action=update$", fh.read(4096), re.M
+                        ):
+                            self._json(
+                                409,
+                                {
+                                    "ok": False,
+                                    "error": "an update is already queued",
+                                    "code": "update_busy",
+                                },
+                            )
+                            return False
+                except OSError:
+                    pass
+            os.makedirs(request_dir, mode=0o750, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(
+                prefix=".update-request-", dir=request_dir
+            )
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(f"action={action}\n")
+                fh.write(f"requested_by={requested_by}\n")
+                fh.write(f"created_at={int(time.time())}\n")
+                fh.write(f"nonce={secrets.token_hex(16)}\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, target)
+            return True
+        except OSError as exc:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+            gateway.log(
+                f"[update] cannot write the update request: {exc}"
+            )
+            self._json(
+                503,
+                {
+                    "ok": False,
+                    "error": "cannot write the update request",
+                    "code": "update_request_failed",
+                },
+            )
+            return False
+
+    def _admin_update_action(self) -> None:
+        session = self._admin_guard()
+        if session is None:
+            return
+        if not self._origin_ok():
+            self._audit(
+                "update_request_failed", user=session.user,
+                reason="invalid_origin",
+            )
+            return self._json(
+                403, {"ok": False, "error": "invalid request origin"}
+            )
+        data = self._read_json(4096)
+        if data is None:
+            return self._json(400, {"ok": False, "error": "bad request"})
+        action = data.get("action")
+        if action not in UPDATE_ACTIONS:
+            self._audit(
+                "update_request_failed", user=session.user,
+                reason="invalid_action",
+            )
+            return self._json(
+                400,
+                {
+                    "ok": False,
+                    "error": "invalid update action",
+                    "code": "update_action",
+                },
+            )
+
+        status = self._update_status_payload()
+        if not status["configured"]:
+            self._audit(
+                "update_request_failed", user=session.user,
+                reason="agent_missing",
+            )
+            return self._json(
+                503,
+                {
+                    "ok": False,
+                    "error": "the update agent is not installed",
+                    "code": "update_agent_missing",
+                },
+            )
+        if status["agent_stale"]:
+            self._audit(
+                "update_request_failed", user=session.user,
+                reason="agent_stale",
+            )
+            return self._json(
+                503,
+                {
+                    "ok": False,
+                    "error": "the update agent is not responding",
+                    "code": "update_agent_stale",
+                },
+            )
+        if status["update_running"]:
+            self._audit(
+                "update_request_failed", user=session.user,
+                reason="busy",
+            )
+            return self._json(
+                409,
+                {
+                    "ok": False,
+                    "error": "an update is already running",
+                    "code": "update_busy",
+                },
+            )
+
+        if action == "check":
+            if not self._write_update_request("check", session.user):
+                self._audit(
+                    "update_request_failed", user=session.user,
+                    reason="request_not_written", action="check",
+                )
+                return
+            self._audit(
+                "update_check_requested", user=session.user,
+                running_version=status["running_version"],
+                running_commit=status["running_commit"],
+                current_version=status.get("current_version", ""),
+                remote_version=status.get("remote_version", ""),
+            )
+            return self._json(
+                202,
+                {
+                    "ok": True,
+                    "requested": "check",
+                    "message": "the update check was requested",
+                },
+            )
+
+        expected = _effective_site_name(self.gw)
+        provided = data.get("confirm")
+        if not isinstance(provided, str) or provided.strip() != expected:
+            self._audit(
+                "update_request_failed", user=session.user,
+                reason="confirmation_required",
+            )
+            return self._json(
+                400,
+                {
+                    "ok": False,
+                    "error": "type the site name to update",
+                    "code": "update_confirmation",
+                    "confirm_required": True,
+                    "site_name": expected,
+                },
+            )
+        if not self._step_up(session, data, "update"):
+            return
+        if not self._write_update_request("update", session.user):
+            self._audit(
+                "update_request_failed", user=session.user,
+                reason="request_not_written", action="update",
+            )
+            return
+        self._audit(
+            "update_requested", user=session.user,
+            running_version=status["running_version"],
+            running_commit=status["running_commit"],
+            current_version=status.get("current_version", ""),
+            current_commit=status.get("current_commit", ""),
+            remote_version=status.get("remote_version", ""),
+            remote_commit=status.get("remote_commit", ""),
+            deploy_pending=status.get("deploy_pending", False),
+        )
+        self._json(
+            202,
+            {
+                "ok": True,
+                "requested": "update",
+                "message": "the update was requested",
+            },
+        )
 
     def _admin_preview(self) -> None:
         """Read-only preview of a user's portal access view.
@@ -6007,6 +6379,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._admin_config_import()
         if path == "/api/admin/config/reset":
             return self._admin_config_reset()
+        if path == "/api/admin/update":
+            return self._admin_update_action()
         if path.startswith("/api/gate/"):
             return self._gate_api(path)
         self._discard_body()

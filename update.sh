@@ -31,7 +31,13 @@
 #
 set -euo pipefail
 
-STATE_VOLUME="/var/lib/docker/volumes/dropjak-state/_data"
+# Discover the Compose state volume through Docker so a custom data-root
+# works too. Without a reachable daemon the conventional path is the fallback
+# (the backup step only uses it if it is a directory).
+STATE_VOLUME="$(docker volume inspect dropjak-state \
+  --format '{{.Mountpoint}}' 2>/dev/null || true)"
+[[ -n "$STATE_VOLUME" ]] \
+  || STATE_VOLUME="/var/lib/docker/volumes/dropjak-state/_data"
 STATE_DIR="/var/lib/hatarvedelem"
 SYSTEMD_DROPIN="/etc/systemd/system/dropjak.service.d"
 SYSTEMD_HELPER_DROPIN="/etc/systemd/system/dropjak-helper.service.d"
@@ -552,7 +558,8 @@ if [[ -f "$SCRIPT_DIR/docker-compose.yml" ]]; then
   if [[ -x "$SCRIPT_DIR/deploy/hv" ]]; then
     printf '  sudo %s rebuild\n' "$SCRIPT_DIR/deploy/hv"
   else
-    printf '  DOCKER_BUILDKIT=0 docker build --network host -t dropjak:2 .\n'
+    printf '  DOCKER_BUILDKIT=0 docker build --network host --build-arg DROPJAK_COMMIT=%s -t dropjak:2 .\n' \
+      "$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null || echo unknown)"
     printf '  docker compose up -d --force-recreate\n'
   fi
 fi

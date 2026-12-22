@@ -9,9 +9,16 @@
 # image digests" section of DOKUMENTACIO.md).
 FROM python:3.12-slim-bookworm@sha256:6a0e06f5ba0b373d051aabd3fffb9b873f27f9a2a3a14bcbe37dee6f0e3bbc70
 
+# The commit the image was built from. The updater passes it as a build
+# argument, and the portal exposes it so the admin UI can tell whether the
+# running image matches the checkout (for example after a pull without a
+# rebuild). A manual build without the argument records "unknown".
+ARG DROPJAK_COMMIT=unknown
+
 LABEL org.opencontainers.image.title="Dropjak" \
       org.opencontainers.image.description="Portal-gated network entry gateway on nftables" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.revision=$DROPJAK_COMMIT
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -65,7 +72,9 @@ COPY docker/entrypoint.sh /usr/local/bin/dropjak-entrypoint
 # portal, which runs as UID 999: "python3: can't open file
 # '/opt/hatarvedelem/server.py': [Errno 13] Permission denied". The image
 # must not depend on the build host's umask.
-RUN chmod 0755 /usr/local/bin/dropjak-entrypoint \
+RUN printf '%s\n' "$DROPJAK_COMMIT" > /opt/hatarvedelem/COMMIT \
+    && chmod 0644 /opt/hatarvedelem/COMMIT \
+    && chmod 0755 /usr/local/bin/dropjak-entrypoint \
     && chown -R root:root /opt/hatarvedelem \
     && chmod -R a+rX /opt/hatarvedelem \
     && chmod 0755 /opt/hatarvedelem/deploy/dropjak.nft

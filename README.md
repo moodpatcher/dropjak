@@ -80,7 +80,8 @@ Compose v2, one LAN-facing and one WAN-facing interface, and
    so apt-get cannot reach the Debian mirrors from Compose's bridge.
 
    ```bash
-   DOCKER_BUILDKIT=0 docker build --network host -t dropjak:2 .
+   DOCKER_BUILDKIT=0 docker build --network host \
+     --build-arg DROPJAK_COMMIT="$(git rev-parse HEAD)" -t dropjak:2 .
    docker compose up -d
    ```
 
@@ -128,6 +129,37 @@ start as `start.sh` (preflight, host-network build, health wait,
 > image is restored automatically; for the full state rollback use
 > `restore.sh`. Keeping the provider console available is still recommended
 > for a first upgrade.
+
+### Web updates (Admin → Rendszerfrissítés)
+
+The admin UI can check for and install updates. It needs the root-side update
+agent, installed automatically by `deploy/hv rebuild`, or explicitly:
+
+```bash
+sudo ./deploy/hv update-agent
+```
+
+The agent runs from a systemd timer (about every 5 seconds) and checks the
+remote `main` every 15 minutes. The panel shows the running and available
+versions and commits, the last check, the update steps and the log tail.
+**Check now** requests a fresh check.
+
+An update requires an admin session, the site name typed as confirmation, and
+the password plus the 2FA code when enrolled. The agent then runs the fixed
+`update.sh --yes` and `start.sh --build --rollback-on-fail --yes` commands;
+the portal restarts, so the browser session ends and host SSH may close.
+The panel warns about this; have the provider console ready for a first
+upgrade. The update creates an automatic backup, and a failed new image is
+rolled back to the previous one.
+
+The agent only accepts the two fixed actions from the request file in the
+state volume; it never evaluates request content as shell code. It is
+available for Docker Compose deployments, not native installations.
+
+The agent runs as root from systemd, so the checkout needs non-interactive
+access to `origin` (for example a deploy key); the portal cannot supply git
+credentials. The agent's checks and updates use the same `git fetch`/`git
+pull --ff-only` path as a manual update.
 
 To go back, `./restore.sh` lists the backups (`.manifest` files in
 `/root/dropjak-backups`) and returns the checkout, the state and the previous
