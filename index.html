@@ -53,7 +53,7 @@
     background:var(--bg);
     color:var(--ink);
   }
-  body.app{padding:12px;overflow:hidden}
+  body.app{padding:0;overflow:hidden}
   .card{
     position:relative;
     width:100%;
@@ -64,13 +64,18 @@
     padding:32px 26px 26px;
     box-shadow:0 8px 24px rgba(0,0,0,.06);
   }
+  /* signed-in app: the shell fills the whole desktop viewport instead of
+     floating as a narrow centred card. */
   .card.app{
-    max-width:1180px;
-    height:calc(100dvh - 24px);
+    max-width:none;
+    height:100dvh;
     padding:0;
     display:flex;
     flex-direction:column;
     overflow:hidden;
+    border:0;
+    border-radius:0;
+    box-shadow:none;
   }
   .view{display:none}
   .view.active{display:block}
@@ -241,7 +246,7 @@
   .lang-option-flag{flex:0 0 auto;width:28px;height:21px;line-height:0}
   .lang-check{flex:0 0 auto;width:13px;height:13px;margin-left:auto;color:var(--red)}
   .version{font-size:var(--fs-2xs);line-height:1.2;color:var(--muted);white-space:nowrap;letter-spacing:.02em}
-  body.app .card-foot{flex:0 0 auto;margin:0 14px 12px}
+  body.app .card-foot{flex:0 0 auto;margin:0 clamp(18px,2vw,40px) clamp(10px,1vw,16px)}
   label{display:block;margin-bottom:6px;font-size:13px;color:#555}
   input,select,textarea{
     width:100%;
@@ -398,24 +403,24 @@
   .topbar{
     display:flex;
     align-items:center;
-    gap:14px;
+    gap:clamp(12px,1.2vw,20px);
     flex:0 0 auto;
-    padding:10px 16px;
+    padding:clamp(10px,1vw,15px) clamp(14px,1.8vw,30px);
     border-bottom:1px solid var(--line);
-    background:#fff;
+    background:var(--card);
   }
-  .brand{display:flex;align-items:center;gap:10px;min-width:0}
-  .brand img{width:30px;height:30px;flex:0 0 auto}
-  .brand b{display:block;font-family:Georgia,"Palatino Linotype","Book Antiqua",Palatino,"Times New Roman",serif;font-size:14.5px;line-height:1.15;letter-spacing:.02em;text-transform:lowercase;white-space:nowrap}
-  .topbar .who{margin-left:auto;display:flex;align-items:center;gap:7px;min-width:0;font-size:12.5px}
-  .topbar .who b{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .brand{order:1;display:flex;align-items:center;gap:10px;min-width:0}
+  .brand img{width:clamp(30px,2vw,36px);height:clamp(30px,2vw,36px);flex:0 0 auto}
+  .brand b{display:block;font-family:Georgia,"Palatino Linotype","Book Antiqua",Palatino,"Times New Roman",serif;font-size:clamp(14.5px,1vw,17px);line-height:1.15;letter-spacing:.02em;text-transform:lowercase;white-space:nowrap}
+  .topbar .who{order:3;margin-left:auto;display:flex;align-items:center;gap:7px;min-width:0;font-size:clamp(12.5px,.85vw,13.5px)}
+  .topbar .who b{max-width:clamp(180px,18vw,340px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .role-pill{font-size:var(--fs-2xs);font-weight:600;color:var(--muted)}
   .role-pill.admin{color:var(--amber)}
-  .main-tabs{display:flex;gap:4px;padding:3px;background:var(--soft);border:1px solid var(--line);border-radius:9px}
-  .main-tabs button{padding:7px 12px;font-size:12.5px;color:#555;background:transparent;border:0;border-radius:6px}
+  .main-tabs{order:2;display:flex;gap:4px;margin-left:clamp(8px,1.8vw,36px);padding:3px;background:var(--soft);border:1px solid var(--line);border-radius:9px}
+  .main-tabs button{padding:8px 14px;font-size:13px;color:#555;background:transparent;border:0;border-radius:6px}
   .main-tabs button:hover{background:#fff;color:var(--ink)}
   .main-tabs button.active{background:#fff;color:var(--ink)}
-  .topbar > button.logout{margin-left:4px;padding:8px 11px;font-size:12.5px;color:var(--ink);background:#fff;border-color:var(--line-strong)}
+  .topbar > button.logout{order:4;margin-left:4px;padding:9px 13px;font-size:13px;color:var(--ink);background:#fff;border-color:var(--line-strong)}
   .app-view{display:none;flex:1;min-height:0;flex-direction:column}
   .app-view.active{display:flex}
 
@@ -428,31 +433,32 @@
   h2{margin:2px 0 0;font-size:18px;letter-spacing:-.01em}
 
   /* access selection — one screen */
-  .access-layout{display:flex;flex-direction:column;height:100%;min-height:0;padding:16px 20px 14px;gap:11px}
+  .access-layout{display:flex;flex-direction:column;height:100%;min-height:0;padding:clamp(16px,1.4vw,26px) clamp(18px,2vw,40px) clamp(12px,1vw,20px);gap:clamp(11px,1vw,16px)}
   .access-head{display:flex;align-items:flex-start;gap:14px;flex:0 0 auto}
+  .access-head h2{font-size:clamp(18px,1.15vw,22px)}
   .access-head .status-pill{margin-left:auto}
   /* Admin preview: bar above the real portal view and the locked cards. */
   .preview-banner{display:flex;align-items:center;flex-wrap:wrap;gap:6px;flex:0 0 auto;padding:8px 11px;font-size:12.5px;line-height:1.4;color:var(--amber);background:var(--amber-bg);border:1px solid var(--amber-line);border-radius:8px}
   .preview-banner b{font-weight:700}
   .preview-banner .muted{color:var(--muted)}
   .rule-card:disabled{opacity:1;color:var(--ink);background:#fff;border-color:var(--line-strong);cursor:default}
-  .rule-card:disabled:hover{background:#fff;border-color:var(--line-strong)}
+  .rule-card:disabled:hover{background:#fff;border-color:var(--line-strong);box-shadow:none}
   .rule-card.active:disabled{background:#f7f7f5;border-color:var(--ink)}
   .rules-scroll{flex:1 1 auto;min-height:0;overflow:auto;padding:2px 2px 4px;margin:-2px}
-  .rules-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:9px;align-content:start}
-  .rule-card{position:relative;width:100%;margin:0;padding:11px 12px;text-align:left;color:var(--ink);background:#fff;border:1px solid var(--line-strong);border-radius:9px;cursor:pointer;min-height:92px}
-  .rule-card:hover{background:var(--soft);border-color:#bfbfba}
-  .rule-card.active{border-color:var(--ink);background:#f7f7f5}
-  .rule-card .check{position:absolute;top:9px;right:9px;width:18px;height:18px;border-radius:50%;background:var(--ink);color:#fff;font-size:12px;line-height:18px;text-align:center;display:none}
+  .rules-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:clamp(9px,.8vw,14px);align-content:start}
+  .rule-card{position:relative;width:100%;margin:0;padding:clamp(12px,.9vw,16px);text-align:left;color:var(--ink);background:#fff;border:1px solid var(--line-strong);border-radius:10px;cursor:pointer;min-height:clamp(92px,6vw,112px);transition:border-color .12s,background .12s,box-shadow .12s}
+  .rule-card:hover{background:var(--soft);border-color:#bfbfba;box-shadow:0 2px 8px rgba(0,0,0,.05)}
+  .rule-card.active{border-color:var(--ink);background:#f7f7f5;box-shadow:inset 0 0 0 1px var(--ink)}
+  .rule-card .check{position:absolute;top:10px;right:10px;width:20px;height:20px;border-radius:50%;background:var(--ink);color:#fff;font-size:13px;line-height:20px;text-align:center;display:none}
   .rule-card.active .check{display:block}
-  .rule-card b{display:block;padding-right:24px;font-size:13.5px;line-height:1.3}
-  .rule-card .desc{display:block;margin:3px 0 7px;font-size:12px;line-height:1.35;color:var(--muted);min-height:15px}
+  .rule-card b{display:block;padding-right:26px;font-size:clamp(13.5px,1vw,15px);line-height:1.3}
+  .rule-card .desc{display:block;margin:4px 0 8px;font-size:clamp(12px,.85vw,12.5px);line-height:1.4;color:var(--muted);min-height:15px}
   .chips{display:flex;flex-wrap:wrap;gap:4px}
   .chip{display:inline-block;padding:2px 7px;font-size:var(--fs-2xs);font-weight:600;color:#3d5a3d;background:var(--green-bg);border:1px solid var(--green-line);border-radius:4px}
   .chip.neutral{color:#555;background:var(--soft);border-color:var(--line)}
-  .rule-meta{display:block;margin-top:7px;font-size:var(--fs-2xs);color:var(--muted)}
+  .rule-meta{display:block;margin-top:8px;font-size:var(--fs-2xs);color:var(--muted)}
   .empty-box{padding:18px;text-align:center;font-size:13px;line-height:1.5;color:var(--muted);background:var(--soft);border:1px dashed var(--line-strong);border-radius:9px}
-  .access-foot{flex:0 0 auto;display:flex;align-items:flex-end;gap:14px;padding-top:10px;border-top:1px solid var(--line)}
+  .access-foot{flex:0 0 auto;display:flex;align-items:flex-end;gap:clamp(14px,1.5vw,24px);padding-top:clamp(10px,1vw,16px);border-top:1px solid var(--line)}
   .ttl-box{display:flex;flex-direction:column;gap:3px}
   .ttl-box label{margin:0;font-size:12px;font-weight:600;color:#666}
   .ttl-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
@@ -460,7 +466,7 @@
   .ttl-unit{font-size:12px;font-weight:600;color:#666;white-space:nowrap;user-select:none}
   .ttl-hint{font-size:12px;color:var(--muted)}
   .foot-actions{margin-left:auto;display:flex;align-items:center;gap:7px}
-  .foot-actions button{padding:10px 13px;font-size:13px}
+  .foot-actions button{padding:10px 16px;font-size:13.5px}
 
   /* active session */
   .session-layout{height:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:22px}
@@ -491,15 +497,15 @@
 
   /* admin */
   .admin-layout{display:flex;height:100%;min-height:0}
-  .admin-nav{flex:0 0 152px;border-right:1px solid var(--line);padding:12px 8px;display:flex;flex-direction:column;gap:4px;background:var(--soft)}
-  .admin-nav button{width:100%;text-align:left;padding:9px 11px;font-size:12.5px;color:#555;background:transparent;border:1px solid transparent;border-radius:7px}
+  .admin-nav{flex:0 0 clamp(152px,11vw,224px);border-right:1px solid var(--line);padding:clamp(10px,.9vw,18px) clamp(6px,.6vw,10px);display:flex;flex-direction:column;gap:4px;background:var(--soft)}
+  .admin-nav button{width:100%;text-align:left;padding:clamp(9px,.7vw,12px) clamp(10px,.8vw,14px);font-size:clamp(12.5px,.85vw,13.5px);color:#555;background:transparent;border:1px solid transparent;border-radius:7px}
   .admin-nav button:hover{background:#fff;color:var(--ink)}
   .admin-nav button.active{background:#fff;color:var(--ink);border-color:var(--line)}
-  .admin-panel{flex:1;min-width:0;min-height:0;overflow:auto;padding:16px 20px 24px}
-  .admin-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:12px}
-  .admin-head h2{font-size:17px}
-  .admin-head p{margin:2px 0 0;font-size:12px;color:var(--muted);line-height:1.4}
-  .admin-head button{margin-left:auto;flex:0 0 auto;padding:8px 11px;font-size:12.5px}
+  .admin-panel{flex:1;min-width:0;min-height:0;overflow:auto;padding:clamp(16px,1.4vw,28px) clamp(18px,2vw,40px) clamp(24px,2vw,40px)}
+  .admin-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:clamp(12px,1vw,18px)}
+  .admin-head h2{font-size:clamp(17px,1.1vw,21px)}
+  .admin-head p{margin:3px 0 0;font-size:clamp(12px,.8vw,13px);color:var(--muted);line-height:1.45}
+  .admin-head button{margin-left:auto;flex:0 0 auto;padding:9px 14px;font-size:13px}
   .admin-flash{margin:0 0 12px;padding:9px 11px;font-size:12.5px;border-radius:8px;border:1px solid var(--line-strong);background:var(--soft);color:#444}
   .admin-flash.err{background:var(--red-bg);border-color:var(--red-line);color:var(--red)}
   .admin-flash.ok{background:var(--green-bg);border-color:var(--green-line);color:var(--green)}
@@ -870,6 +876,32 @@
 
   @media (max-width:900px){
     .drop-dashboard{grid-template-columns:1fr}
+  }
+
+  /* Wide desktop: the shell uses the whole viewport. The rule grid earns
+     extra columns instead of stretching its cards, and admin forms stay
+     at a readable width while tables and dashboards span the panel. */
+  @media (min-width:761px){
+    .access-foot{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:12px 16px;align-items:center}
+  }
+  @media (min-width:1000px){
+    .rules-grid{grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+  }
+  @media (min-width:1450px){
+    .rules-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .admin-form{max-width:1180px}
+  }
+  @media (min-width:1800px){
+    .rules-grid{grid-template-columns:repeat(5,minmax(0,1fr))}
+    .admin-form{max-width:1680px}
+    .form-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .f2b-fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+  }
+  @media (min-width:2300px){
+    .rules-grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+    .admin-form{max-width:1900px}
+    .form-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .f2b-fields{grid-template-columns:repeat(4,minmax(0,1fr))}
   }
 
   @media (max-width:760px){
