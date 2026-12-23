@@ -728,17 +728,59 @@ class ResolutionTests(unittest.TestCase):
                 instance.resolve_services(
                     agent.validate_config(base_config())["services"])
 
-    def test_unresolvable_target_is_an_error(self) -> None:
+    def test_unresolvable_target_is_skipped_with_warning(self) -> None:
         class Broken:
             def __call__(self, *args, **kwargs):
                 raise socket.gaierror("nope")
 
         runner = FakeRunner(subnets={"eth1": ("172.30.0.2", 24)})
+        logs: list = []
         with tempfile.TemporaryDirectory() as tmp:
-            instance = make_agent(base_config(), runner, tmp, Broken())
-            with self.assertRaises(agent.ApplyError):
-                instance.resolve_services(
-                    agent.validate_config(base_config())["services"])
+            instance = make_agent(base_config(), runner, tmp, Broken(),
+                                  logs=logs)
+            entries, ifaces = instance.resolve_services(
+                agent.validate_config(base_config())["services"])
+        self.assertEqual((entries, ifaces), ([], []))
+        unavailable = [
+            (level, event, fields) for level, event, fields in logs
+            if event == "service_unavailable"
+        ]
+        self.assertEqual(len(unavailable), 1)
+        level, _, fields = unavailable[0]
+        self.assertEqual(level, "warning")
+        self.assertEqual(fields.get("service"), "mc")
+        self.assertEqual(fields.get("target"), "mc:25565")
+        self.assertIn("cannot resolve", fields.get("detail", ""))
+
+    def test_partially_unresolvable_services_keep_the_resolvable_ones(
+            self) -> None:
+        config = base_config()
+        config["services"].append({
+            "id": "web", "label": "Web", "proto": "tcp",
+            "tunnel_port": 41002, "target": "web:80", "enabled": True,
+        })
+
+        class Selective:
+            def __call__(self, host, port, family=0, socktype=0):
+                if host == "mc":
+                    raise socket.gaierror("name not known")
+                return [(socket.AF_INET, socktype, 6, "",
+                         ("172.30.0.6", port))]
+
+        runner = FakeRunner(subnets={"eth1": ("172.30.0.2", 24)})
+        logs: list = []
+        with tempfile.TemporaryDirectory() as tmp:
+            instance = make_agent(config, runner, tmp, Selective(), logs=logs)
+            rules = instance.apply_services(
+                agent.validate_config(config)["services"])
+        self.assertIn('tcp dport 41002 dnat ip to 172.30.0.6:80', rules)
+        self.assertNotIn("41001", rules)
+        self.assertEqual([svc["id"] for svc in instance._services], ["web"])
+        warnings = [
+            fields for level, event, fields in logs
+            if level == "warning" and event == "service_unavailable"
+        ]
+        self.assertEqual([item.get("service") for item in warnings], ["mc"])
 
     def test_disabled_services_are_not_resolved(self) -> None:
         config = base_config()
@@ -806,6 +848,33 @@ class SyncTests(unittest.TestCase):
             (Path(self.tmp.name) / agent.STATE_FILE).read_bytes(), state_before)
         self.assertIn(("warning", "sync_failed"),
                       [(lvl, ev) for lvl, ev, _ in self.logs])
+
+    def test_all_unresolvable_services_apply_empty_ruleset(self) -> None:
+        class Broken:
+            def __call__(self, *args, **kwargs):
+                raise socket.gaierror("nope")
+
+        self.agent.getaddrinfo = Broken()
+        self.opener.responses = [
+            FakeResponse(self.payload()), FakeResponse(self.payload())
+        ]
+        # Repeated syncs succeed with an empty ruleset instead of failing (and
+        # logging sync_failed) every interval.
+        self.assertTrue(self.agent.sync_once())
+        self.assertTrue(self.agent.sync_once())
+        self.assertEqual(len(self.runner.nft), 2)
+        self.assertNotIn("dnat", self.runner.nft[0])
+        self.assertNotIn("dnat", self.runner.nft[1])
+        self.assertEqual(self.agent._services, [])
+        self.assertEqual(self.agent.load_state(), [])
+        warnings = [
+            fields for level, event, fields in self.logs
+            if level == "warning" and event == "service_unavailable"
+        ]
+        self.assertEqual([item.get("service") for item in warnings],
+                         ["web", "web"])
+        self.assertIn(("info", "sync_ok"),
+                      [(level, event) for level, event, _ in self.logs])
 
     def test_invalid_payload_keeps_previous_rules(self) -> None:
         self.assertTrue(self.agent.sync_once())

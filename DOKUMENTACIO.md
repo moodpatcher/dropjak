@@ -3794,8 +3794,14 @@ In the `deploy/tunnel-agent/` directory:
   with the playit.gg agent. It resolves the target IP from the attached
   subnet; the target can only be a container address of this subnet: the
   bridge gateway (the host), the network/broadcast address, the agent's own
-  address and an address outside the attached subnet are rejected. On error
-  the whole sync is fail-closed, the last good rule set remains in effect.
+  address and an address outside the attached subnet are rejected, and such
+  a resolved target still fails the whole sync fail-closed (the last good
+  rule set remains in effect). An **unresolvable** target (for example a
+  stopped game container whose DNS name cannot be resolved) is logged as a
+  warning event `service_unavailable` and only that service is skipped; the
+  remaining services are applied normally. If no service resolves, an empty
+  ruleset is applied (nothing is exposed, fail-closed) instead of logging a
+  failure every sync interval.
 - It re-resolves the target names on every sync (Docker's built-in DNS, by
   container name), and saves the last good configuration into a 0600 file. The
   `wg0` `allowed_ips` value may, according to the configuration check, only be
@@ -5610,6 +5616,15 @@ The running version is stored in [`VERSION`](VERSION).
   `integration_agent_created`, `integration_agent_enroll_issued`,
   `integration_agent_reenrolled` (with HU/EN/DE labels). Out-of-scope agents
   cannot be created or re-enrolled.
+- **Tunnel agent resilience.** The home tunnel agent's `resolve_services`
+  now skips a service whose target name cannot be resolved (a stopped
+  container) and logs a warning event `service_unavailable` for it, so the
+  other services (for example a domain-mode panel) are still applied on the
+  next sync. A resolved target outside the attached bridge subnet, or the
+  bridge gateway/network address, still fails the whole sync fail-closed and
+  keeps the previous ruleset. If every service is unresolvable, an empty
+  ruleset is applied (no service exposed) and the sync succeeds, avoiding a
+  failure every 30 seconds.
 - **Tests.** `tests/test_integration_api.py` covers health/auth, scoping,
   tunnel service upsert/validation/referenced delete, rule upsert and direct
   assignments, idempotent deletes, no-op PUT session preservation, collection

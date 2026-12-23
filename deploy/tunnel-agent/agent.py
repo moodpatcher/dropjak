@@ -760,10 +760,14 @@ class Agent:
                                                                list[str]]:
         """Resolve targets and pick each service's bridge interface.
 
-        Every target must fall inside one attached bridge subnet; the target
-        address itself decides the interface, so services may live on several
-        networks at once. A target outside every attached subnet fails the
-        whole sync, keeping the last good ruleset.
+        An unresolvable target (for example a stopped game container) is
+        logged as ``service_unavailable`` and skipped, so the remaining
+        services can still be applied. A target that resolves outside every
+        attached bridge subnet, or to a forbidden gateway/network address,
+        still fails the whole sync (fail-closed), keeping the last good
+        ruleset. If every service is unresolvable the caller renders an empty
+        ruleset: nothing stays exposed and the sync loop does not fail every
+        interval.
         """
         entries: list[dict] = []
         ifaces: set[str] = set()
@@ -771,8 +775,17 @@ class Agent:
             if not svc["enabled"]:
                 continue
             host, port = _split_target(svc["target"])
-            ip = self._resolve_ipv4(host, port, socket.SOCK_STREAM,
-                                    f"service {svc['id']}")
+            try:
+                ip = self._resolve_ipv4(host, port, socket.SOCK_STREAM,
+                                        f"service {svc['id']}")
+            except ApplyError as exc:
+                text = str(exc)
+                if "cannot resolve" not in text and "no IPv4 address" not in text:
+                    raise
+                self.log("warning", "service_unavailable",
+                         service=svc["id"], target=svc["target"],
+                         detail=text[:300])
+                continue
             dev = self.detect_interface(ip)
             self.check_target(svc["id"], ip, dev)
             ifaces.add(dev)
@@ -789,7 +802,11 @@ class Agent:
         rules = render_ruleset(self.config, entries, self._endpoint_ips,
                                ifaces, self._sync_ips, _resolver_ips())
         self.run(["nft", "-f", "-"], stdin=rules)
-        self._services = [dict(s) for s in services if s["enabled"]]
+        applied_ids = {entry["id"] for entry in entries}
+        self._services = [
+            dict(s) for s in services
+            if s["enabled"] and s["id"] in applied_ids
+        ]
         return rules
 
     def _with_secret_file(self, secret: str, action) -> None:
