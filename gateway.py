@@ -504,6 +504,15 @@ PORTAL_HOSTS = frozenset(
 # value in X-Dropjak-Proxy-Key; without it every loopback process is
 # trusted (the old behaviour, a startup warning).
 PROXY_KEY = os.environ.get("HV_PROXY_KEY", "").strip()
+# Server-to-server integration API (gshost): bearer token and the tunnel
+# agent(s) it may manage. An empty token disables the /api/integration/
+# endpoints; an empty agent list leaves only the health endpoint working.
+INTEGRATION_TOKEN = os.environ.get("HV_INTEGRATION_TOKEN", "").strip()
+INTEGRATION_AGENTS = frozenset(
+    item.strip()
+    for item in os.environ.get("HV_INTEGRATION_AGENT", "").split(",")
+    if item.strip()
+)
 # Whether the Caddy domain proxy is enabled (HV_PROXY=1): in that case the
 # portal is also reachable over HTTPS on the root domains.
 PROXY_ENABLED = _env_bool("HV_PROXY", False)
@@ -1086,6 +1095,7 @@ AUDIT_SEVERITY = {
     "https_required": "warn",
     "proxy_bind_denied": "warn", "proxy_bind_failed": "warn",
     "step_up_failed": "warn",
+    "integration_auth_failed": "warn",
     "cli_password_changed": "warn",
     "cli_user_deleted": "warn", "cli_totp_reset": "warn",
     "cli_action_failed": "warn", "cli_fail2ban_unban": "warn",

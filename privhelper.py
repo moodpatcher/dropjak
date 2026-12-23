@@ -45,7 +45,7 @@ import time
 SOCKET_PATH = os.environ.pop("HV_PRIV_HELPER", "").strip()
 for _name in (
     "HV_ADMIN_PASSWORD", "HV_ADMIN_PASSWORD_FILE", "HV_PROXY_KEY",
-    "TURNSTILE_SECRET",
+    "TURNSTILE_SECRET", "HV_INTEGRATION_TOKEN",
 ):
     os.environ.pop(_name, None)
 

@@ -26,6 +26,7 @@ host networking, portal in Hungarian, English and German.
 - **Tunnel agents** — expose NATed home containers over WireGuard; port- and domain-mode services.
 - **Domain rules** — grant proxy hostnames without opening any firewall port.
 - **Admin UI and CLI helpers** for users, rules, sessions and fail2ban.
+- **Integration API** — optional Bearer-token server-to-server API for managing one configured tunnel agent's services and service rules (used by gshost); managed in the admin UI with token rotation and revocation.
 
 ## Installation
 
@@ -164,6 +165,36 @@ pull --ff-only` path as a manual update.
 To go back, `./restore.sh` lists the backups (`.manifest` files in
 `/root/dropjak-backups`) and returns the checkout, the state and the previous
 image to the chosen point.
+
+### Integration API (optional)
+
+For a server-to-server integration such as gshost, open **Admin → Settings →
+Integration**, generate a token and select the tunnel agent(s) the token may
+manage. The plaintext token is shown **once** after generation (copy it then);
+only its SHA-256 hash is stored. The same section can rotate or revoke the
+token and enable/disable the integration. If no tunnel agent exists yet,
+create one under **Proxy and tunnels** first.
+
+The token is a Bearer secret: call the API over HTTPS (through Caddy), or
+from loopback/LAN; with `HV_WAN_HTTPS_ONLY=1` the plain-HTTP WAN port refuses
+`/api/integration/*`. The endpoints are `GET /api/integration/health`
+(which returns `{ok, version, agents}` with the effective allowed agent IDs),
+`PUT`/`DELETE /api/integration/tunnel-service` and
+`PUT`/`DELETE /api/integration/rule`. The token can only manage the selected
+agents' services and service rules referencing them; agent lifecycle,
+enrollment and other rules are unavailable. Every change is audited with an
+`integration_*` (or `admin_integration_*`) event.
+
+Backward compatibility: while the integration has never been saved in the
+admin UI, environment variables still act as a fallback:
+
+```ini
+HV_INTEGRATION_TOKEN=<openssl rand -hex 32>
+HV_INTEGRATION_AGENT=gshost
+```
+
+Once saved in the UI, the UI settings are authoritative; removing a token
+disables the integration instead of falling back to `.env`.
 
 Configuration reference, operations, security notes and the changelog live in
 [DOKUMENTACIO.md](DOKUMENTACIO.md).

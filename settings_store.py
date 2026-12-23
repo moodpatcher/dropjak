@@ -129,6 +129,8 @@ def preauth_reserved_input_ports() -> tuple[int, ...]:
 # agent; listening ports share a namespace with port proxies.
 MAX_TUNNEL_AGENTS = 16
 MAX_TUNNEL_SERVICES = 64
+MAX_INTEGRATION_AGENTS = MAX_TUNNEL_AGENTS
+_INTEGRATION_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 TUNNEL_SUBNET = ipaddress.IPv4Network("10.77.0.0/24")
 TUNNEL_SERVER_ADDRESS = "10.77.0.1"
 TUNNEL_DEFAULT_PORT = 51820
@@ -1864,6 +1866,75 @@ def legacy_proxy_domain(data) -> str:
     return _proxy_domain(data.get("proxy_domain", ""))
 
 
+def default_integration() -> dict:
+    """Default integration API settings (env fallback when not configured)."""
+    return {
+        "configured": False,
+        "enabled": False,
+        "agents": [],
+        "token_hash": "",
+        "token_created": 0,
+    }
+
+
+def _integration(raw) -> dict:
+    """Validate the server-to-server integration settings.
+
+    ``configured`` distinguishes a fresh installation (env fallback allowed)
+    from an explicit admin decision: once configured in the UI, the settings
+    are authoritative, even when disabled or without a token. Only the
+    SHA-256 hash of the token is stored; the plaintext never enters the file.
+    """
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise SettingsError("integration: a JSON object is required")
+    configured = raw.get("configured", False)
+    if not isinstance(configured, bool):
+        raise SettingsError("integration: the configured field must be true/false")
+    enabled = raw.get("enabled", False)
+    if not isinstance(enabled, bool):
+        raise SettingsError("the integration enabled field must be true/false")
+    raw_agents = raw.get("agents", [])
+    if not isinstance(raw_agents, list):
+        raise SettingsError("integration: agents must be a list")
+    if len(raw_agents) > MAX_INTEGRATION_AGENTS:
+        raise SettingsError(
+            f"integration: at most {MAX_INTEGRATION_AGENTS} agents are allowed"
+        )
+    agents: list[str] = []
+    for value in raw_agents:
+        if not isinstance(value, str) or not _ID_RE.match(value):
+            raise SettingsError("integration: invalid agent ID")
+        if value in agents:
+            raise SettingsError(f"integration: duplicate agent ID: {value}")
+        agents.append(value)
+    token_hash = raw.get("token_hash", "")
+    if token_hash is None:
+        token_hash = ""
+    if not isinstance(token_hash, str):
+        raise SettingsError("integration: invalid token hash")
+    token_hash = token_hash.strip()
+    if token_hash and not _INTEGRATION_HASH_RE.match(token_hash):
+        raise SettingsError("integration: invalid token hash")
+    token_created = raw.get("token_created", 0)
+    if isinstance(token_created, bool) or not isinstance(token_created, int) \
+            or token_created < 0:
+        raise SettingsError("integration: invalid token creation time")
+    if token_hash:
+        if token_created <= 0:
+            raise SettingsError("integration: invalid token creation time")
+    else:
+        token_created = 0
+    return {
+        "configured": configured,
+        "enabled": enabled,
+        "agents": agents,
+        "token_hash": token_hash,
+        "token_created": token_created,
+    }
+
+
 def validate_state(data, warnings: list[str] | None = None) -> dict:
     """Validate a whole settings state.
 
@@ -1915,6 +1986,7 @@ def validate_state(data, warnings: list[str] | None = None) -> dict:
     tunnels = _tunnels(
         data.get("tunnels"), domains, routes, portal_domain
     )
+    integration = _integration(data.get("integration"))
     # The listen ports share a namespace with port proxies; this can only be
     # checked here, where both lists are visible.
     _check_tunnel_listen_ports(port_proxies, tunnels)
@@ -1938,6 +2010,7 @@ def validate_state(data, warnings: list[str] | None = None) -> dict:
         "port_proxies": port_proxies,
         "container_egress": container_egress,
         "tunnels": tunnels,
+        "integration": integration,
         "preauth": [],
         "block": [],
     }
@@ -1999,6 +2072,7 @@ class SettingsStore:
             "port_proxies": [],
             "container_egress": [],
             "tunnels": default_tunnels(),
+            "integration": default_integration(),
             "preauth": [],
             "block": [],
         }
@@ -2224,6 +2298,67 @@ class SettingsStore:
             data = self._copy_locked()
         data["multi_session_same_ip"] = enabled
         return self.commit(data)
+
+    def set_integration(self, enabled: bool, agents) -> dict:
+        """Save the integration API switch and allowed tunnel agents.
+
+        The token hash is preserved; only the switch and the agent list
+        change. ``configured`` becomes true, so from then on the UI settings
+        are authoritative and the environment fallback is no longer used.
+        """
+        if not isinstance(enabled, bool):
+            raise SettingsError("the integration enabled field must be true/false")
+        if not isinstance(agents, list):
+            raise SettingsError("integration: agents must be a list")
+        with self._lock:
+            data = self._copy_locked()
+        integration = data.get("integration")
+        if not isinstance(integration, dict):
+            integration = default_integration()
+            data["integration"] = integration
+        integration["configured"] = True
+        integration["enabled"] = enabled
+        integration["agents"] = list(agents)
+        checked = validate_state(data)
+        self.commit(checked)
+        return copy.deepcopy(checked["integration"])
+
+    def rotate_integration_token(self) -> tuple[str, dict]:
+        """Generate a new integration token; only its SHA-256 hash is stored.
+
+        Returns ``(plaintext_token, stored_integration)``. The plaintext is
+        meant for the single rotation response and is never persisted.
+        """
+        token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        with self._lock:
+            data = self._copy_locked()
+        integration = data.get("integration")
+        if not isinstance(integration, dict):
+            integration = default_integration()
+            data["integration"] = integration
+        integration["configured"] = True
+        integration["token_hash"] = token_hash
+        integration["token_created"] = int(time.time())
+        checked = validate_state(data)
+        self.commit(checked)
+        return token, copy.deepcopy(checked["integration"])
+
+    def revoke_integration_token(self) -> dict:
+        """Remove the stored token hash and disable the UI integration."""
+        with self._lock:
+            data = self._copy_locked()
+        integration = data.get("integration")
+        if not isinstance(integration, dict):
+            integration = default_integration()
+            data["integration"] = integration
+        integration["configured"] = True
+        integration["enabled"] = False
+        integration["token_hash"] = ""
+        integration["token_created"] = 0
+        checked = validate_state(data)
+        self.commit(checked)
+        return copy.deepcopy(checked["integration"])
 
     def set_site_name(self, name: str) -> dict:
         """Save the firewall's name.

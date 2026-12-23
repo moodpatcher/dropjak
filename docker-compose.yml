@@ -194,6 +194,11 @@ services:
       # 1: login, password and admin endpoints answer 403 to non-LAN
       # sources that did not come through Caddy (HTTPS).
       HV_WAN_HTTPS_ONLY: ${HV_WAN_HTTPS_ONLY:-0}
+      # Server-to-server integration API (gshost) with a Bearer token. Empty
+      # token disables /api/integration/. The token may manage only the
+      # tunnel agent(s) listed in HV_INTEGRATION_AGENT (comma separated).
+      HV_INTEGRATION_TOKEN: ${HV_INTEGRATION_TOKEN:-}
+      HV_INTEGRATION_AGENT: ${HV_INTEGRATION_AGENT:-}
       # The Caddy admin API Unix socket is on the caddy-admin volume; the portal
       # restarts Caddy through it when ACME is disabled (cache flush).
       HV_CADDY_ADMIN: ${HV_CADDY_ADMIN:-/run/caddy-admin/admin.sock}

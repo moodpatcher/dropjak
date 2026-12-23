@@ -32,7 +32,7 @@ This file unifies all Markdown documentation of the project, with the exception 
 _Source: `PROJEKT-ALLAPOT.md` (original title: "Dropjak / hatarvedelem — project status")._
 
 **Document date:** 2026-10-22
-**Live version:** 3.24.0 · **Local working directory:** 3.28.0
+**Live version:** 3.24.0 · **Local working directory:** 3.29.0
 **Live test environment:** see the private operations notes (not in this repository).
 **This document:** a local, contiguous state snapshot; not an installation guide and not a commit.
 
@@ -1220,13 +1220,13 @@ environment lives in `/etc/dropjak/update-agent.env`; its timer is
 
 ### 11. Testing
 #### 11.1. Local unit and API tests
-The full suite in the 3.28.0 local working directory is **1388 tests**, all OK. Running it in the repository's usual way:
+The full suite in the 3.29.0 local working directory is **1402 tests**, all OK. Running it in the repository's usual way:
 
 ```bash
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-The result of the 2026-12-22 run: 1388 tests OK (156 s). The 2026-10-23 run was 985 tests OK (119 s). The syntax check of the portal's inline JavaScript (`node --check`) is also OK.
+The result of the 2026-12-22 run: 1402 tests OK. The 2026-10-23 run was 985 tests OK (119 s). The syntax check of the portal's inline JavaScript (`node --check`) is also OK.
 
 The 3.25.x test groups cover the host update agent (check and update requests, pull/build order, rollback, stale and unknown requests, symlinked status directory), the status parser and derived flags (`test_update_agent`, `test_update_status`), the admin update API (auth, step-up, queued-update precedence) and the update-tab UI wiring and translations. The new test groups of 3.24.0: the multi-port schema and per-index pairing of lists/ranges (`test_tunnels`, `test_tunnel_ui`), mapping expansion and `both` merging (`test_tunnels`, `test_tunnel_agent`), resolution of service rules, their collection membership and fail-closed behavior (`test_gateway`, `test_tunnels`), atomic rewrite and audit of direct `users`/`groups` assignment (`test_tunnels`), lifecycle limits of the referenced service/agent (`test_tunnels`), WAN-only pre-auth rules of public port services and their absence in private/domain/disabled cases (`test_tunnels`), validation of domain services, automatic internal port allocation in the 41000–60999 range and its collision handling (`test_tunnels`), domain target resolution, public/private `/api/proxy/auth` behavior and domain-rule lifecycle limits (`test_tunnels`), as well as the single-network home agent installer and containment check (`test_tunnel_agent`). The admin protection of the service availability test, rejection of unknown/disabled targets, TCP success/rejection/timeout and UDP silence/ICMP cases, the four-mapping limit and concurrency, and the secret-free audit are covered by `test_tunnels`; the single-form panel and the markers of the Test button are covered by `test_tunnel_ui`. Allowing disabling of the referenced service/agent, fail-closed access and session revocation, as well as admin protection, read-only nature and `last_sync` calculation of `GET /api/admin/tunnels/status`, are checked by `test_tunnels`; the status refresh button, the active/disabled pill and the inline error markers are checked by `test_tunnel_ui`.
 
@@ -1260,6 +1260,7 @@ Test files and counts:
 | `tests/test_propagation_multi.py` | 7 | Multiple selection, partial revocation, directions. |
 | `tests/test_proxy_redirect.py` | 7 | HTTP → HTTPS and portal redirect. |
 | `tests/test_tunnel_ui.py` | 11 | Multi-port editor, client-side validation, service rule UI, domain-mode service in the selector, Test button and single-form agent panel, status refresh button/active pill/inline error, HU/EN/DE. |
+| `tests/test_integration_api.py` | 14 | Bearer-token integration API: health, agent/service scope, tunnel-service upsert/delete with idempotency and referenced 409, service-rule upsert with direct assignments, idempotent rule delete, unknown user/service, audit secrecy; admin UI token generation/rotation/revocation, SHA-256 hash auth, UI agent scope, env fallback, state/audit secret-free checks and UI/i18n wiring. |
 | `tests/test_installer.py` | 6 | Installer file list, placeholders, units. |
 | `tests/test_portproxy_netns.py` | 1 | Port proxy network namespace E2E. |
 
@@ -1307,6 +1308,7 @@ The complete, detailed entries are in the [7. Changelog](#valtozasnaplo) section
 | 3.2.1 | 2026-10-21 | Local, not yet deployed: the "hour" unit label for the duration and elimination of the TTL hint repetition. |
 | 3.3.0 | 2026-10-21 | Live: the three fail2ban signals (login, packet count, destination ports) with a fully independent switch; rejection of the 0 threshold and migration of saved 0; removal of the drop master switch; independent ban release. |
 | 3.3.1 | 2026-10-21 | Local, not yet deployed: the shared ban length in the non-switchable "Common settings" group; the reversed key of the validation message; saving an empty/disabled field with the saved value; `login_count`/`drop_count` in the audit; stronger tests. |
+| 3.29.0 | 2026-12-22 | Server-to-server integration API for gshost plus admin UI management: Bearer token scoped to selected tunnel agents; `GET /api/integration/health`, `PUT/DELETE /api/integration/tunnel-service` (upsert, idempotent delete, 409 on referenced service), `PUT/DELETE /api/integration/rule` (service rule upsert with direct `users`/`groups` replacement when present, idempotent delete). Admin → Settings → Integration card with enable toggle, agent list, server-generated token (SHA-256 hash stored, plaintext shown once, fingerprint/date, rotate/revoke), audit events; env `HV_INTEGRATION_TOKEN`/`HV_INTEGRATION_AGENT` fallback until UI configured. Existing validators, `prepare_tunnels`/`apply_settings`, rule refresh, session revocation, audit events and token/helper environment isolation. |
 | 3.28.0 | 2026-12-22 | Replace the indigo/cyan theme with a flat Red Hat Satellite/PatternFly-style enterprise UI: square corners everywhere, restrained palette (greys, white, blue accent, Red Hat red, semantic status colours), flat charcoal masthead with red keyline, white admin sidebar with blue active item, flat square buttons/inputs/cards/tables/pills, neutral firewall tokens, dark-mode counterparts and no decorative motion. No backend changes. |
 | 3.27.0 | 2026-12-22 | Modern indigo/cyan theme: mesh gradient background, glass topbar/footer/cards, deep navy admin sidebar with gradient active items, gradient primary buttons, restyled login card, updated drop chart/stat colors. No backend changes. |
 | 3.26.0 | 2026-12-22 | Web UI refresh: refined surfaces, tables, logs and audit summary, firewall/fail2ban cards, responsive spacing, focus states, subtle transitions and reduced-motion support. No backend changes. |
@@ -5512,6 +5514,75 @@ The running version is stored in [`VERSION`](VERSION).
 > Entries before 2.9.0 were reconstructed retroactively from git history and
 > the documentation in this repository. Version tracking itself was introduced
 > in 2.9.0.
+
+### [3.29.0] - 2026-12-22
+
+#### Added
+
+- **Integration API for gshost.** Optional server-to-server endpoints under
+  `/api/integration/` with a constant-time Bearer token check against
+  `HV_INTEGRATION_TOKEN`; an unset token disables the API with 503.
+  `HV_INTEGRATION_AGENT` (comma-separated list allowed) limits the token to
+  the named tunnel agent(s): agent add/delete/enroll/keys remain unavailable,
+  and rules can only be created, changed or deleted while they are simple
+  service rules referencing services of the allowed agent(s).
+  - `GET /api/integration/health` → `{ok, version, agents}`; `agents` is the
+    effective allowed agent list from the UI settings (or the env fallback
+    while the integration is not configured in the UI).
+  - `PUT /api/integration/tunnel-service` upserts a service on the allowed
+    agent by `agent_id` + `id`; the payload uses the existing service fields
+    (`label`, `target_host`, `enabled`, `public`, optional `domain`,
+    `mappings`). Changes run through `prepare_tunnels` and `apply_settings`,
+    so nftables and WireGuard agent sync stay in one path; mapping changes
+    refresh referencing service rules and revoke their sessions. Unknown
+    agents are 404 `unknown_agent`, validation and port collisions are 400
+    with the existing error message and field.
+  - `DELETE /api/integration/tunnel-service` is idempotent: a missing service
+    (or a configured but absent agent) returns 200 `{ok: true, deleted:
+    false}`; a referenced service returns 409 `referenced` with the
+    referencing rule IDs and labels, and the service is kept.
+  - `PUT /api/integration/rule` upserts a service rule using the existing
+    `RuleStore` validation (1–64 existing, enabled service references). When
+    `users` / `groups` is present it replaces the direct assignments with the
+    given list; when omitted the existing assignment stays untouched. An
+    unknown user is 400 `unknown_user`, an out-of-scope service or rule is
+    403 (`forbidden_service` / `forbidden_rule`). A repeated PUT with
+    unchanged rule content does not revive or revoke active sessions; a
+    removal from the assignment list or an actual rule change does.
+  - `DELETE /api/integration/rule` is idempotent (200 `deleted: false` for a
+    missing rule), removes the rule from user and group assignments, revokes
+    its sessions and refuses (409 `referenced`) if it is a collection member.
+  - Every change is audited with an `integration_*` event; failed Bearer
+    attempts are audited at most 10/minute per source IP. The token is
+    stripped from the privileged helper's environment as well.
+- **Documentation and configuration.** `.env.example`, `docker-compose.yml`
+  and `docker/entrypoint.sh` carry `HV_INTEGRATION_TOKEN` /
+  `HV_INTEGRATION_AGENT`; short tokens and a missing agent at startup are
+  reported as warnings.
+- **Admin UI management (Admin → Settings → Integration).** The integration
+  settings now live in the Dropjak settings state instead of only `.env`:
+  an enable switch, a checkbox list of the existing tunnel agents (or a hint
+  pointing to Proxy and tunnels when none exists), token status with a short
+  hash fingerprint and creation date, a confirmed **Generate new token**
+  action (the plaintext token is returned once with `Cache-Control:
+  no-store`, copied with a button and never shown again), and a **Revoke
+  token** action that removes the hash and disables the integration. Only the
+  SHA-256 hash of a server-generated token (`secrets.token_urlsafe(32)`) is
+  stored; the admin state and settings API return only the secret-free view,
+  and every change is audited as `admin_integration_updated`,
+  `admin_integration_token_rotated` or `admin_integration_token_revoked`
+  without the token. Bearer authentication accepts the UI token while the UI
+  integration is enabled, and falls back to `HV_INTEGRATION_TOKEN` /
+  `HV_INTEGRATION_AGENT` only until the integration is first saved in the UI;
+  after that, a disabled or revoked UI integration does not fall back to
+  `.env`. The new labels have HU/EN/DE translations and audit labels.
+- **Tests.** `tests/test_integration_api.py` covers health/auth, scoping,
+  tunnel service upsert/validation/referenced delete, rule upsert and direct
+  assignments, idempotent deletes, no-op PUT session preservation, collection
+  scope, audit secrecy, UI token generation/rotation/revocation, hash
+  verification, UI agent scope, env fallback, secret-free admin state and UI
+  wiring/translations.
+- Full suite: 1402 tests, all OK.
 
 ### [3.28.0] - 2026-12-22
 

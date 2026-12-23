@@ -74,7 +74,20 @@ _PROXY_KEY_QUERY_RE = re.compile(r"([?&]key=)[^&\s]*")
 _HTTPS_REQUIRED_AUDIT = gateway.RateLimiter(window=60, maximum=1)
 # The /api/ paths that check their caller themselves (loopback/Caddy or the
 # tunnel agent's token) and are therefore exempt from the Host allowlist.
-_HOST_CHECK_EXEMPT_PREFIXES = ("/api/proxy/", "/api/gate/")
+_HOST_CHECK_EXEMPT_PREFIXES = ("/api/proxy/", "/api/gate/", "/api/integration/")
+# Failed Bearer authentications on the integration API are audited at most
+# this often per source IP, so a scanner cannot flood the audit log.
+_INTEGRATION_AUTH_AUDIT = gateway.RateLimiter(window=60, maximum=10)
+
+
+class IntegrationError(Exception):
+    """An error on the integration API with its HTTP status and code."""
+
+    def __init__(self, status: int, code: str, message: str, **extra) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.extra = extra
 # Components of the multi-log filter: the shape of event codes (lowercase, digit, _).
 AUDIT_EVENT_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
@@ -1490,6 +1503,28 @@ def _tunnel_service_public(service: dict) -> dict:
     }
 
 
+def _integration_public(integration) -> dict:
+    """Secret-free admin view of the integration settings.
+
+    The token hash and the token never enter the admin state; only the
+    enable flag, the selected agents, a short fingerprint of the hash and
+    the creation time are shown.
+    """
+    if not isinstance(integration, dict):
+        integration = {}
+    token_hash = str(integration.get("token_hash") or "")
+    configured = bool(integration.get("configured"))
+    return {
+        "configured": configured,
+        "enabled": bool(integration.get("enabled")),
+        "agents": list(integration.get("agents") or []),
+        "has_token": bool(token_hash),
+        "token_fingerprint": token_hash[:12] if token_hash else "",
+        "token_created": int(integration.get("token_created") or 0),
+        "env_fallback": (not configured) and bool(gateway.INTEGRATION_TOKEN),
+    }
+
+
 def _tunnels_public(gw, settings: dict) -> dict:
     """Admin view of tunnel agents: without keys, tokens and hashes."""
     tunnels = settings.get("tunnels")
@@ -1876,6 +1911,7 @@ class Handler(BaseHTTPRequestHandler):
             path == "/api/login" or path.startswith("/api/login/")
             or path == "/api/password" or path.startswith("/api/admin/")
             or path == _TUNNEL_ENROLL_PATH
+            or path.startswith("/api/integration/")
         )
 
     def _https_required(self, path: str) -> bool:
@@ -2241,6 +2277,14 @@ class Handler(BaseHTTPRequestHandler):
         )
         return False
 
+    def _admin_settings_view(self, settings: dict) -> dict:
+        """Admin-safe settings snapshot: no tunnel keys, no integration hash."""
+        settings.pop("tunnels", None)
+        settings["integration"] = _integration_public(
+            settings.get("integration")
+        )
+        return settings
+
     def _admin_state(self) -> dict:
         users = []
         for record in self.gw.users.details():
@@ -2253,8 +2297,9 @@ class Handler(BaseHTTPRequestHandler):
         settings = self.gw.settings.snapshot()
         tunnels = _tunnels_public(self.gw, settings)
         # The raw tunnels section contains private keys and tokens;
-        # the UI receives only the secret-free view above.
-        settings.pop("tunnels", None)
+        # the UI receives only the secret-free view above. The integration
+        # token hash is likewise replaced by its public status view.
+        settings = self._admin_settings_view(settings)
         caddy = getattr(self.gw, "caddy", None)
         return {
             "ok": True,
@@ -2572,6 +2617,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._challenge()
         if path == "/api/status":
             return self._status()
+        if path == "/api/integration/health":
+            return self._integration_health()
         if path == _TUNNEL_SYNC_PATH:
             return self._tunnel_config_sync()
         if path.startswith("/api/admin/tunnels/") and path.endswith("/config"):
@@ -4059,7 +4106,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         settings = self.gw.settings.snapshot()
         tunnels = _tunnels_public(self.gw, settings)
-        settings.pop("tunnels", None)
+        settings = self._admin_settings_view(settings)
         self._json(
             200,
             {
@@ -5086,6 +5133,180 @@ class Handler(BaseHTTPRequestHandler):
                 return
             payload = self._admin_state()
             payload["message"] = "The firewall name was saved."
+            self._json(200, payload)
+            return
+        if action == "integration_settings":
+            # Integration API switch and allowed agents. The token itself is
+            # managed by the separate rotate/revoke actions below; only its
+            # SHA-256 hash lives in the settings file.
+            try:
+                with self.gw.admin_lock:
+                    snapshot = self.gw.settings.snapshot()
+                    if snapshot.get("error"):
+                        raise IntegrationError(
+                            400,
+                            "integration_invalid",
+                            f"the settings file is invalid: {snapshot['error']}",
+                        )
+                    enabled = data.get("enabled")
+                    if not isinstance(enabled, bool):
+                        raise IntegrationError(
+                            400,
+                            "integration_invalid",
+                            "the integration enabled field must be true/false",
+                        )
+                    raw_agents = data.get("agents", [])
+                    if not isinstance(raw_agents, list):
+                        raise IntegrationError(
+                            400,
+                            "integration_invalid",
+                            "integration: agents must be a list",
+                        )
+                    tunnel_agents = (
+                        (snapshot.get("tunnels") or {}).get("agents", [])
+                    )
+                    if enabled and not tunnel_agents:
+                        raise IntegrationError(
+                            400,
+                            "integration_no_agent",
+                            "integration: select at least one tunnel agent",
+                        )
+                    known = {item["id"] for item in tunnel_agents}
+                    agents: list[str] = []
+                    for value in raw_agents:
+                        if not isinstance(value, str) or not value.strip():
+                            raise IntegrationError(
+                                400,
+                                "integration_invalid",
+                                "integration: invalid agent ID",
+                            )
+                        value = value.strip()
+                        if value not in known:
+                            raise IntegrationError(
+                                400,
+                                "integration_unknown_agent",
+                                f"integration: unknown tunnel agent: {value}",
+                            )
+                        if value not in agents:
+                            agents.append(value)
+                    current = snapshot.get("integration") or {}
+                    if enabled and not agents:
+                        raise IntegrationError(
+                            400,
+                            "integration_no_agent",
+                            "integration: select at least one tunnel agent",
+                        )
+                    if enabled and not str(current.get("token_hash") or ""):
+                        raise IntegrationError(
+                            400,
+                            "integration_no_token",
+                            "integration: generate a token first",
+                        )
+                    stored = self.gw.settings.set_integration(enabled, agents)
+                    self._audit(
+                        "admin_integration_updated",
+                        user=session.user,
+                        action="integration",
+                        target="integration",
+                        enabled=bool(stored.get("enabled")),
+                        agents=",".join(stored.get("agents") or []),
+                        token_present=bool(stored.get("token_hash")),
+                    )
+            except IntegrationError as exc:
+                self._admin_request_rejected(
+                    "invalid_integration", user=session.user
+                )
+                return self._json(
+                    exc.status,
+                    {
+                        "ok": False,
+                        "error": str(exc),
+                        "code": exc.code,
+                    },
+                )
+            except settings_store.SettingsError as exc:
+                self._admin_request_rejected(
+                    "invalid_integration", user=session.user
+                )
+                return self._json(
+                    400,
+                    {
+                        "ok": False,
+                        "error": str(exc),
+                        "code": "integration_invalid",
+                    },
+                )
+            except OSError:
+                self._admin_request_rejected(
+                    "integration_save_failed", user=session.user
+                )
+                return self._json(
+                    500,
+                    {
+                        "ok": False,
+                        "error": "failed to save the integration settings",
+                    },
+                )
+            payload = self._admin_state()
+            payload["message"] = "Integration settings saved."
+            self._json(200, payload)
+            return
+        if action == "integration_token_rotate":
+            # The plaintext token appears only in this single response; the
+            # settings file and every later response carry only its hash.
+            try:
+                with self.gw.admin_lock:
+                    token, stored = self.gw.settings.rotate_integration_token()
+                    self._audit(
+                        "admin_integration_token_rotated",
+                        user=session.user,
+                        action="integration_token",
+                        target="integration",
+                        token_fingerprint=str(
+                            stored.get("token_hash") or ""
+                        )[:12],
+                        token_created=int(stored.get("token_created") or 0),
+                    )
+            except (settings_store.SettingsError, OSError):
+                self._admin_request_rejected(
+                    "integration_token_rotate_failed", user=session.user
+                )
+                return self._json(
+                    500,
+                    {
+                        "ok": False,
+                        "error": "failed to rotate the integration token",
+                    },
+                )
+            payload = self._admin_state()
+            payload["token"] = token
+            payload["message"] = "A new integration token was generated."
+            self._json(200, payload)
+            return
+        if action == "integration_token_revoke":
+            try:
+                with self.gw.admin_lock:
+                    stored = self.gw.settings.revoke_integration_token()
+                    self._audit(
+                        "admin_integration_token_revoked",
+                        user=session.user,
+                        action="integration_token",
+                        target="integration",
+                        enabled=bool(stored.get("enabled")),
+                    )
+            except (settings_store.SettingsError, OSError):
+                self._admin_request_rejected(
+                    "integration_token_revoke_failed", user=session.user
+                )
+                return self._json(
+                    500,
+                    {
+                        "ok": False,
+                        "error": "failed to revoke the integration token",
+                    },
+                )
+            payload = self._admin_state()
+            payload["message"] = "The integration token was revoked."
             self._json(200, payload)
             return
         if action == "motd":
@@ -6155,6 +6376,693 @@ class Handler(BaseHTTPRequestHandler):
             raise settings_store.SettingsError("tunnel: no such agent")
         return agent
 
+    # -- integration API (Bearer token, scoped to HV_INTEGRATION_AGENT) --------
+
+    def _integration_error(
+        self, status: int, code: str, error: str, **extra
+    ) -> None:
+        payload = {"ok": False, "error": error, "code": code}
+        payload.update(extra)
+        self._json(status, payload)
+
+    def _integration_config(self) -> dict:
+        """Effective integration token/agent configuration.
+
+        Once the admin saved the integration on the UI (``configured`` is
+        true), the settings are authoritative: a disabled switch, a revoked
+        token or an empty agent list cannot fall back to the environment.
+        Only a fresh state without any UI configuration uses the legacy
+        HV_INTEGRATION_TOKEN / HV_INTEGRATION_AGENT environment variables.
+        """
+        try:
+            snapshot = self.gw.settings.snapshot()
+        except Exception:
+            snapshot = {}
+        integration = snapshot.get("integration")
+        if isinstance(integration, dict) and integration.get("configured"):
+            token_hash = str(integration.get("token_hash") or "")
+            return {
+                "source": "settings",
+                "enabled": bool(integration.get("enabled")) and bool(token_hash),
+                "token": "",
+                "token_hash": token_hash,
+                "agents": frozenset(integration.get("agents") or ()),
+            }
+        token = getattr(gateway, "INTEGRATION_TOKEN", "") or ""
+        agents = (
+            getattr(gateway, "INTEGRATION_AGENTS", frozenset()) or frozenset()
+        )
+        return {
+            "source": "env",
+            "enabled": bool(token),
+            "token": token,
+            "token_hash": "",
+            "agents": frozenset(agents),
+        }
+
+    def _integration_authorize(self) -> bool:
+        """Constant-time Bearer check; 503 when the API is not configured."""
+        self._integration_agents = None
+        config = self._integration_config()
+        if not config["enabled"]:
+            self._discard_body()
+            self._integration_error(
+                503,
+                "integration_disabled",
+                "the integration API is not configured",
+            )
+            return False
+        header = (self.headers.get("Authorization") or "").strip()
+        parts = header.split(None, 1)
+        provided = (
+            parts[1].strip()
+            if len(parts) == 2 and parts[0].lower() == "bearer"
+            else ""
+        )
+        if config["source"] == "settings":
+            digest = hashlib.sha256(provided.encode("utf-8")).hexdigest()
+            valid = bool(provided) and hmac.compare_digest(
+                digest, config["token_hash"]
+            )
+        else:
+            valid = bool(provided) and hmac.compare_digest(
+                provided.encode("utf-8"), config["token"].encode("utf-8")
+            )
+        if not valid:
+            if _INTEGRATION_AUTH_AUDIT.allow(self._client_ip()):
+                self._audit(
+                    "integration_auth_failed",
+                    user="integration",
+                    path=urllib.parse.urlsplit(self.path).path,
+                    reason="invalid bearer token",
+                )
+            self._discard_body()
+            self._json(
+                401,
+                {
+                    "ok": False,
+                    "error": "invalid or missing bearer token",
+                    "code": "unauthorized",
+                },
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+            return False
+        self._integration_agents = config["agents"]
+        return True
+
+    def _integration_read_json(self) -> dict | None:
+        data = self._read_json()
+        if data is None:
+            self._json(
+                400, {"ok": False, "error": "bad request", "code": "bad_request"}
+            )
+            return None
+        return data
+
+    @staticmethod
+    def _integration_required_id(data: dict, field: str, label: str) -> str:
+        value = data.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise IntegrationError(400, "bad_request", f"{label} is required")
+        return value.strip()
+
+    def _integration_agent_id(self, value) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise IntegrationError(400, "bad_request", "agent_id is required")
+        agent_id = value.strip()
+        allowed = self._integration_allowed_agents()
+        if not allowed:
+            raise IntegrationError(
+                503,
+                "agent_unconfigured",
+                "no tunnel agent is allowed for the integration",
+            )
+        if agent_id not in allowed:
+            raise IntegrationError(
+                404,
+                "unknown_agent",
+                f"tunnel: no such agent: {agent_id}",
+            )
+        return agent_id
+
+    def _integration_allowed_agents(self) -> frozenset[str]:
+        cached = getattr(self, "_integration_agents", None)
+        if cached is not None:
+            return cached
+        return self._integration_config()["agents"]
+
+    def _integration_check_service_refs(self, refs) -> None:
+        """Refuse service references outside the configured agent scope."""
+        allowed = self._integration_allowed_agents()
+        if not allowed:
+            raise IntegrationError(
+                503,
+                "agent_unconfigured",
+                "HV_INTEGRATION_AGENT is not configured",
+            )
+        if not isinstance(refs, list):
+            return
+        for ref in refs:
+            if not isinstance(ref, str) or "/" not in ref:
+                continue
+            owner = ref.partition("/")[0]
+            if owner not in allowed:
+                raise IntegrationError(
+                    403,
+                    "forbidden_service",
+                    f"service is outside the integration scope: {ref}",
+                )
+
+    def _integration_rule_in_scope(self, rule) -> bool:
+        allowed = self._integration_allowed_agents()
+        if rule.collection or rule.members or not rule.service_refs:
+            return False
+        return all(
+            isinstance(ref, str)
+            and ref.partition("/")[0] in allowed
+            for ref in rule.service_refs
+        )
+
+    def _integration_rule_payload(self, rule) -> dict:
+        users = [
+            record.name
+            for record in self.gw.users.details()
+            if rule.id in record.rules
+        ]
+        groups = [
+            group.id
+            for group in self.gw.groups.all_groups()
+            if rule.id in group.rules
+        ]
+        return {
+            "id": rule.id,
+            "label": rule.label,
+            "description": rule.description,
+            "service_refs": list(rule.service_refs),
+            "default_ttl": rule.default_ttl,
+            "max_ttl": rule.max_ttl,
+            "users": users,
+            "groups": groups,
+        }
+
+    @staticmethod
+    def _integration_rule_error_code(exc: Exception, prefix: str) -> str:
+        text = str(exc)
+        if f"unknown {prefix}" in text:
+            return f"unknown_{prefix}"
+        return f"invalid_{prefix}"
+
+    def _integration_health(self) -> None:
+        if not self._integration_authorize():
+            return
+        self._json(200, {
+            "ok": True,
+            "version": gateway.APP_VERSION,
+            # Effective scope of the authenticated token: the UI-selected
+            # agents when configured there, otherwise the env fallback.
+            "agents": sorted(self._integration_allowed_agents()),
+        })
+
+    def _integration_tunnel_service_put(self) -> None:
+        if not self._integration_authorize():
+            return
+        data = self._integration_read_json()
+        if data is None:
+            return
+        try:
+            agent_id = self._integration_agent_id(data.get("agent_id"))
+            service_id = self._integration_required_id(
+                data, "id", "tunnel: missing service ID"
+            )
+            with self.gw.admin_lock:
+                payload = self._integration_tunnel_service_upsert(
+                    agent_id, service_id, data
+                )
+        except IntegrationError as exc:
+            self._integration_error(
+                exc.status, exc.code, str(exc), **exc.extra
+            )
+            return
+        except settings_store.SettingsError as exc:
+            self._integration_error(
+                400,
+                "validation_error",
+                str(exc),
+                field=_tunnel_error_field(str(exc)),
+            )
+            return
+        except tunnel_mod.TunnelError as exc:
+            self._integration_error(
+                503,
+                "apply_failed",
+                f"failed to generate WireGuard keys: {exc}",
+                field="wireguard",
+            )
+            return
+        except (gateway.FirewallError, OSError) as exc:
+            self._integration_error(
+                503,
+                "apply_failed",
+                f"failed to apply the firewall settings: {exc}",
+                field="tunnels",
+            )
+            return
+        self._json(200, payload)
+
+    def _integration_tunnel_service_upsert(
+        self, agent_id: str, service_id: str, data: dict
+    ) -> dict:
+        snapshot = self.gw.settings.snapshot()
+        if snapshot.get("error"):
+            raise IntegrationError(
+                503,
+                "settings_invalid",
+                f"the settings file is invalid: {snapshot['error']}",
+            )
+        tunnels = snapshot.get("tunnels")
+        tunnels = (
+            copy.deepcopy(tunnels)
+            if isinstance(tunnels, dict)
+            else settings_store.default_tunnels()
+        )
+        agent = next(
+            (item for item in tunnels["agents"] if item["id"] == agent_id),
+            None,
+        )
+        if agent is None:
+            raise IntegrationError(
+                404, "unknown_agent", f"tunnel: no such agent: {agent_id}"
+            )
+        services = agent["services"]
+        existing = next(
+            (item for item in services if item["id"] == service_id), None
+        )
+        created = existing is None
+        changed_ref: str | None = None
+        became_disabled = False
+        if created:
+            service = {
+                "id": service_id,
+                "label": data.get("label"),
+                "target_host": data.get("target_host"),
+                "enabled": data.get("enabled", True),
+                "mappings": data.get("mappings"),
+                "public": data.get("public", False),
+                "domain": data.get("domain", ""),
+            }
+            if "challenge" in data:
+                service["challenge"] = data["challenge"]
+            services.append(service)
+        else:
+            old_service = copy.deepcopy(existing)
+            old_ports = self._tunnel_effective_ports(old_service)
+            was_enabled = existing.get("enabled", True)
+            old_domain = old_service.get("domain", "")
+            updated = copy.deepcopy(existing)
+            for key in (
+                "label", "target_host", "enabled", "mappings",
+                "public", "domain", "challenge",
+            ):
+                if key in data:
+                    updated[key] = data[key]
+            if "domain" in data and not updated.get("domain"):
+                updated.pop("challenge", None)
+            became_disabled = (
+                was_enabled and updated.get("enabled", True) is False
+            )
+            enabled_changed = was_enabled != updated.get("enabled", True)
+            new_domain = updated.get("domain", "")
+            if old_domain and new_domain != old_domain:
+                try:
+                    error = self._tunnel_domain_reference_error([old_domain])
+                except settings_store.SettingsError as exc:
+                    raise IntegrationError(
+                        503, "reference_check_failed", str(exc)
+                    ) from exc
+                if error:
+                    raise IntegrationError(409, "referenced", error)
+            new_ports = self._tunnel_effective_ports(updated)
+            if old_ports != new_ports or enabled_changed:
+                changed_ref = f"{agent_id}/{service_id}"
+            services[services.index(existing)] = updated
+        try:
+            new_data = self.gw.settings.prepare_tunnels(tunnels)
+            self.gw.apply_settings(new_data)
+        except settings_store.SettingsError as exc:
+            raise IntegrationError(
+                400,
+                "validation_error",
+                str(exc),
+                field=_tunnel_error_field(str(exc)),
+            ) from exc
+        except (gateway.FirewallError, OSError) as exc:
+            raise IntegrationError(
+                503,
+                "apply_failed",
+                f"failed to apply the firewall settings: {exc}",
+                field="tunnels",
+            ) from exc
+        saved_agent = next(
+            (
+                item for item in new_data["tunnels"]["agents"]
+                if item["id"] == agent_id
+            ),
+            None,
+        )
+        saved_service = next(
+            (
+                item for item in (saved_agent or {}).get("services", [])
+                if item["id"] == service_id
+            ),
+            None,
+        )
+        if saved_service is None:
+            raise IntegrationError(
+                503,
+                "apply_failed",
+                "the saved service was not found after applying the settings",
+            )
+        extra: dict = {}
+        if changed_ref is not None:
+            references = self.gw.rules.service_references()
+            rule_ids = set(references.get(changed_ref, ()))
+            if rule_ids:
+                refreshed = self.gw.rules.reflect_services()
+                if refreshed:
+                    extra["service_rules_refreshed"] = ",".join(refreshed)
+                extra["sessions_revoked"] = self.gw.sessions.revoke_rules(
+                    sorted(set(refreshed) | rule_ids)
+                )
+        mappings = saved_service["mappings"]
+        self._audit(
+            "integration_tunnel_service_created"
+            if created else "integration_tunnel_service_updated",
+            user="integration",
+            target=f"{agent_id}/{service_id}",
+            agent_id=agent_id,
+            service_id=service_id,
+            mappings=len(mappings),
+            ports=", ".join(
+                f"{mapping['proto']}:{mapping['listen']}->{mapping['target']}"
+                for mapping in mappings
+            ),
+            created=created,
+            **extra,
+        )
+        return {
+            "ok": True,
+            "agent_id": agent_id,
+            "service_id": saved_service["id"],
+            "service": _tunnel_service_public(saved_service),
+        }
+
+    def _integration_tunnel_service_delete(self) -> None:
+        if not self._integration_authorize():
+            return
+        data = self._integration_read_json()
+        if data is None:
+            return
+        try:
+            agent_id = self._integration_agent_id(data.get("agent_id"))
+            service_id = self._integration_required_id(
+                data, "id", "tunnel: missing service ID"
+            )
+            with self.gw.admin_lock:
+                result = self._integration_tunnel_service_delete_locked(
+                    agent_id, service_id
+                )
+        except IntegrationError as exc:
+            self._integration_error(
+                exc.status, exc.code, str(exc), **exc.extra
+            )
+            return
+        except settings_store.SettingsError as exc:
+            self._integration_error(
+                400,
+                "validation_error",
+                str(exc),
+                field=_tunnel_error_field(str(exc)),
+            )
+            return
+        except tunnel_mod.TunnelError as exc:
+            self._integration_error(
+                503,
+                "apply_failed",
+                f"failed to generate WireGuard keys: {exc}",
+                field="wireguard",
+            )
+            return
+        except (gateway.FirewallError, OSError) as exc:
+            self._integration_error(
+                503,
+                "apply_failed",
+                f"failed to apply the firewall settings: {exc}",
+                field="tunnels",
+            )
+            return
+        self._json(200, result)
+
+    def _integration_tunnel_service_delete_locked(
+        self, agent_id: str, service_id: str
+    ) -> dict:
+        snapshot = self.gw.settings.snapshot()
+        if snapshot.get("error"):
+            raise IntegrationError(
+                503,
+                "settings_invalid",
+                f"the settings file is invalid: {snapshot['error']}",
+            )
+        tunnels = snapshot.get("tunnels")
+        tunnels = (
+            copy.deepcopy(tunnels)
+            if isinstance(tunnels, dict)
+            else settings_store.default_tunnels()
+        )
+        agent = next(
+            (item for item in tunnels["agents"] if item["id"] == agent_id),
+            None,
+        )
+        if agent is None:
+            return {"ok": True, "deleted": False}
+        doomed = next(
+            (item for item in agent["services"] if item["id"] == service_id),
+            None,
+        )
+        if doomed is None:
+            return {"ok": True, "deleted": False}
+        ref = f"{agent_id}/{service_id}"
+        try:
+            error = self._tunnel_reference_error([ref])
+        except settings_store.SettingsError as exc:
+            raise IntegrationError(503, "reference_check_failed", str(exc))
+        if error:
+            try:
+                rules = sorted(
+                    self.gw.rules.service_references().get(ref, ())
+                )
+            except Exception:
+                rules = []
+            raise IntegrationError(409, "referenced", error, rules=rules)
+        try:
+            error = self._tunnel_domain_reference_error(
+                [doomed.get("domain", "")]
+            )
+        except settings_store.SettingsError as exc:
+            raise IntegrationError(503, "reference_check_failed", str(exc))
+        if error:
+            raise IntegrationError(409, "referenced", error)
+        agent["services"] = [
+            item for item in agent["services"] if item["id"] != service_id
+        ]
+        try:
+            new_data = self.gw.settings.prepare_tunnels(tunnels)
+            self.gw.apply_settings(new_data)
+        except settings_store.SettingsError as exc:
+            raise IntegrationError(
+                400,
+                "validation_error",
+                str(exc),
+                field=_tunnel_error_field(str(exc)),
+            ) from exc
+        except (gateway.FirewallError, OSError) as exc:
+            raise IntegrationError(
+                503,
+                "apply_failed",
+                f"failed to apply the firewall settings: {exc}",
+                field="tunnels",
+            ) from exc
+        self._audit(
+            "integration_tunnel_service_deleted",
+            user="integration",
+            target=ref,
+            agent_id=agent_id,
+            service_id=service_id,
+        )
+        return {"ok": True, "deleted": True}
+
+    def _integration_rule_put(self) -> None:
+        if not self._integration_authorize():
+            return
+        data = self._integration_read_json()
+        if data is None:
+            return
+        try:
+            rule_id = self._integration_required_id(
+                data, "id", "missing rule ID"
+            )
+            users = self._rule_users(data)
+            groups = self._group_ids(data)
+            with self.gw.admin_lock:
+                payload = self._integration_rule_upsert(
+                    rule_id, data, users, groups
+                )
+        except IntegrationError as exc:
+            self._integration_error(
+                exc.status, exc.code, str(exc), **exc.extra
+            )
+            return
+        except gateway.UserStoreError as exc:
+            self._integration_error(
+                400, self._integration_rule_error_code(exc, "user"), str(exc)
+            )
+            return
+        except gateway.GroupStoreError as exc:
+            self._integration_error(
+                400, self._integration_rule_error_code(exc, "group"), str(exc)
+            )
+            return
+        except (gateway.RuleStoreError, ValueError) as exc:
+            self._integration_error(400, "validation_error", str(exc))
+            return
+        self._json(200, payload)
+
+    def _integration_rule_upsert(
+        self, rule_id: str, data: dict, users, groups
+    ) -> dict:
+        existing = self.gw.rules.get(rule_id)
+        if existing is not None and not self._integration_rule_in_scope(existing):
+            raise IntegrationError(
+                403,
+                "forbidden_rule",
+                f"rule is not managed by this integration: {rule_id}",
+            )
+        if "service_refs" in data:
+            refs = data.get("service_refs")
+            self._integration_check_service_refs(refs)
+        elif existing is not None:
+            refs = list(existing.service_refs)
+        else:
+            raise IntegrationError(
+                400, "validation_error", "service_refs is required"
+            )
+        payload: dict = {"service_refs": refs}
+        for field in ("label", "description", "default_ttl", "max_ttl"):
+            if field in data:
+                payload[field] = data[field]
+            elif existing is not None:
+                payload[field] = getattr(existing, field)
+        if existing is None:
+            rule = self.gw.rules.create(rule_id, payload)
+            assignments = self._apply_rule_assignments(rule.id, users, groups)
+            self.gw.sync_host_ports()
+            self._audit(
+                "integration_rule_created",
+                user="integration",
+                target=rule.id,
+                service_refs=",".join(rule.service_refs),
+                default_ttl=rule.default_ttl,
+                max_ttl=rule.max_ttl,
+                **assignments,
+            )
+        else:
+            previous = existing
+            rule, dependents = self.gw.rules.update_with_dependents(
+                rule_id, payload
+            )
+            assignments = self._apply_rule_assignments(rule.id, users, groups)
+            # A repeated PUT with the same rule content (for example a share
+            # change on the gshost side that only touches the user list) must
+            # not tear down active sessions. Revoke when the rule itself
+            # changed, or when an assignment removal takes access away.
+            assignment_removed = bool(
+                assignments.get("users_removed")
+                or assignments.get("groups_removed")
+            )
+            revoked = 0
+            if previous != rule or assignment_removed:
+                revoked = self.gw.sessions.revoke_rules(
+                    (rule.id, *dependents)
+                )
+            self.gw.sync_host_ports()
+            self._audit(
+                "integration_rule_updated",
+                user="integration",
+                target=rule.id,
+                service_refs=",".join(rule.service_refs),
+                default_ttl=rule.default_ttl,
+                max_ttl=rule.max_ttl,
+                collections_affected=",".join(dependents),
+                sessions_revoked=revoked,
+                **assignments,
+            )
+        return {"ok": True, "rule": self._integration_rule_payload(rule)}
+
+    def _integration_rule_delete(self) -> None:
+        if not self._integration_authorize():
+            return
+        data = self._integration_read_json()
+        if data is None:
+            return
+        try:
+            rule_id = self._integration_required_id(
+                data, "id", "missing rule ID"
+            )
+            with self.gw.admin_lock:
+                result = self._integration_rule_delete_locked(rule_id)
+        except IntegrationError as exc:
+            self._integration_error(
+                exc.status, exc.code, str(exc), **exc.extra
+            )
+            return
+        except (gateway.RuleStoreError, ValueError) as exc:
+            text = str(exc)
+            if "cannot be deleted because it is a member" in text:
+                self._integration_error(409, "referenced", text)
+            else:
+                self._integration_error(400, "validation_error", text)
+            return
+        self._json(200, result)
+
+    def _integration_rule_delete_locked(self, rule_id: str) -> dict:
+        existing = self.gw.rules.get(rule_id)
+        if existing is None:
+            return {"ok": True, "deleted": False}
+        if not self._integration_rule_in_scope(existing):
+            raise IntegrationError(
+                403,
+                "forbidden_rule",
+                f"rule is not managed by this integration: {rule_id}",
+            )
+        try:
+            rule = self.gw.rules.delete(rule_id)
+        except gateway.RuleStoreError as exc:
+            if "cannot be deleted because it is a member" in str(exc):
+                raise IntegrationError(409, "referenced", str(exc)) from exc
+            raise
+        users_changed = self.gw.users.remove_rule_everywhere(rule.id)
+        groups_changed = self.gw.groups.remove_rule_everywhere(rule.id)
+        revoked = self.gw.sessions.revoke_rule(rule.id)
+        self.gw.sync_host_ports()
+        self._audit(
+            "integration_rule_deleted",
+            user="integration",
+            target=rule.id,
+            users_changed=users_changed,
+            groups_changed=groups_changed,
+            sessions_revoked=revoked,
+        )
+        return {"ok": True, "deleted": True}
+
     def _admin_fail2ban_api(self) -> None:
         if self._admin_guard() is None:
             return
@@ -6312,6 +7220,40 @@ class Handler(BaseHTTPRequestHandler):
         payload = self._admin_state()
         payload["message"] = message
         self._json(200, payload)
+
+    # -- PUT / DELETE (integration API) ---------------------------------------
+
+    def do_PUT(self) -> None:
+        self._body_read = False
+        path = urllib.parse.urlsplit(self.path).path
+        if self._tunnel_peer_refused(path):
+            return
+        if self._reject_unknown_host(path):
+            return
+        if self._https_required(path):
+            return
+        if path == "/api/integration/tunnel-service":
+            return self._integration_tunnel_service_put()
+        if path == "/api/integration/rule":
+            return self._integration_rule_put()
+        self._discard_body()
+        self._json(404, {"ok": False, "error": "unknown endpoint"})
+
+    def do_DELETE(self) -> None:
+        self._body_read = False
+        path = urllib.parse.urlsplit(self.path).path
+        if self._tunnel_peer_refused(path):
+            return
+        if self._reject_unknown_host(path):
+            return
+        if self._https_required(path):
+            return
+        if path == "/api/integration/tunnel-service":
+            return self._integration_tunnel_service_delete()
+        if path == "/api/integration/rule":
+            return self._integration_rule_delete()
+        self._discard_body()
+        self._json(404, {"ok": False, "error": "unknown endpoint"})
 
     # -- POST ------------------------------------------------------------------
 
@@ -8545,6 +9487,18 @@ def _transport_warnings() -> list[str]:
             "endpoints answer only under an IP address or a Caddy root "
             "domain; add the DNS names you open the portal under to "
             "HV_PORTAL_HOSTS."
+        )
+    if gateway.INTEGRATION_TOKEN and len(gateway.INTEGRATION_TOKEN) < 32:
+        warnings.append(
+            "HV_INTEGRATION_TOKEN is shorter than 32 characters: the "
+            "integration API is enabled with a weak bearer secret. Generate "
+            "one with 'openssl rand -hex 32'."
+        )
+    if gateway.INTEGRATION_TOKEN and not gateway.INTEGRATION_AGENTS:
+        warnings.append(
+            "HV_INTEGRATION_TOKEN is set but HV_INTEGRATION_AGENT is empty: "
+            "the integration API health endpoint works, but tunnel service "
+            "and rule changes are refused."
         )
     return warnings
 

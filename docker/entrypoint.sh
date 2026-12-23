@@ -294,7 +294,7 @@ run_priv_helper() {
         return
     fi
     env -u HV_ADMIN_PASSWORD -u HV_ADMIN_PASSWORD_FILE -u HV_PROXY_KEY \
-            -u TURNSTILE_SECRET \
+            -u TURNSTILE_SECRET -u HV_INTEGRATION_TOKEN \
         setpriv --regid="$APP_USER" --clear-groups \
             --bounding-set=-all,+net_admin \
             --inh-caps=-all \
