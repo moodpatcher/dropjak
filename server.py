@@ -5306,11 +5306,63 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, payload)
             return
         if action == "integration_token_rotate":
+            # Rotating the token also activates the integration and ensures
+            # the configured agents exist (defaulting to gshost when none
+            # are selected), so the generated token is immediately usable.
             # The plaintext token appears only in this single response; the
             # settings file and every later response carry only its hash.
             try:
                 with self.gw.admin_lock:
-                    token, stored = self.gw.settings.rotate_integration_token()
+                    snapshot = self.gw.settings.snapshot()
+                    if snapshot.get("error"):
+                        raise settings_store.SettingsError(
+                            f"the settings file is invalid: {snapshot['error']}"
+                        )
+                    integration = copy.deepcopy(
+                        snapshot.get("integration")
+                        if isinstance(snapshot.get("integration"), dict)
+                        else settings_store.default_integration()
+                    )
+                    agents = list(integration.get("agents") or [])
+                    if not agents:
+                        agents = ["gshost"]
+                    tunnels = snapshot.get("tunnels")
+                    tunnels = (
+                        copy.deepcopy(tunnels)
+                        if isinstance(tunnels, dict)
+                        else settings_store.default_tunnels()
+                    )
+                    known = {item["id"] for item in tunnels["agents"]}
+                    missing = [item for item in agents if item not in known]
+                    if missing:
+                        for agent_id in missing:
+                            self._integration_new_agent(
+                                tunnels, agent_id, agent_id
+                            )
+                        new_data = self.gw.settings.prepare_tunnels(tunnels)
+                    else:
+                        new_data = snapshot
+                        new_data.pop("error", None)
+                    token = secrets.token_urlsafe(32)
+                    token_hash = hashlib.sha256(
+                        token.encode("utf-8")
+                    ).hexdigest()
+                    created = int(time.time())
+                    new_data["integration"] = {
+                        **settings_store.default_integration(),
+                        **integration,
+                        "configured": True,
+                        "enabled": True,
+                        "agents": agents,
+                        "token_hash": token_hash,
+                        "token_created": created,
+                    }
+                    checked = settings_store.validate_state(new_data)
+                    if missing:
+                        self.gw.apply_settings(checked)
+                    else:
+                        self.gw.settings.commit(checked)
+                    stored = checked["integration"]
                     self._audit(
                         "admin_integration_token_rotated",
                         user=session.user,
@@ -5320,8 +5372,16 @@ class Handler(BaseHTTPRequestHandler):
                             stored.get("token_hash") or ""
                         )[:12],
                         token_created=int(stored.get("token_created") or 0),
+                        enabled=True,
+                        agents=",".join(stored.get("agents") or []),
+                        created_agents=",".join(missing),
                     )
-            except (settings_store.SettingsError, OSError):
+            except (
+                settings_store.SettingsError,
+                tunnel_mod.TunnelError,
+                gateway.FirewallError,
+                OSError,
+            ):
                 self._admin_request_rejected(
                     "integration_token_rotate_failed", user=session.user
                 )

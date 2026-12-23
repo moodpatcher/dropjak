@@ -182,12 +182,14 @@ their services/rules; other agents, arbitrary agent deletion and other rules
 remain unavailable.
 
 The integration provisions its own tunnel agent: selecting agents in the
-Integration card is optional. When the integration is enabled without any
-selected agent (or the settings payload omits/empties `agents`), Dropjak
-uses the default `gshost` agent ID and creates it like **New agent** would
-(free `10.77.0.x` address, server WireGuard keys, pending enrollment).
-Existing agents can still be selected explicitly and are left untouched.
-The Bearer endpoints are:
+Integration card is optional. Generating a token (**Generate new token**)
+also enables the integration immediately and, when no agent is selected (or
+the settings payload omits/empties `agents`), uses the default `gshost` agent
+ID and creates it like **New agent** would (free `10.77.0.x` address, server
+WireGuard keys, pending enrollment). The generated token is usable at once.
+Explicitly disabling the integration is respected; rotating the token again
+switches it back on. Existing agents can still be selected explicitly and
+are left untouched. The Bearer endpoints are:
 
 - `GET /api/integration/health` → `{ok, version, agents}` with the effective
   allowed agent IDs.

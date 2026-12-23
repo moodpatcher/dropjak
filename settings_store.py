@@ -2338,6 +2338,11 @@ class SettingsStore:
             integration = default_integration()
             data["integration"] = integration
         integration["configured"] = True
+        # Rotating the token activates the integration and, without an
+        # explicit agent selection, defaults to the gshost agent ID.
+        integration["enabled"] = True
+        if not integration.get("agents"):
+            integration["agents"] = ["gshost"]
         integration["token_hash"] = token_hash
         integration["token_created"] = int(time.time())
         checked = validate_state(data)

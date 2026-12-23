@@ -714,6 +714,8 @@ class IntegrationApiTests(unittest.TestCase):
         digest1 = hashlib.sha256(token1.encode("utf-8")).hexdigest()
         view = data["settings"]["integration"]
         self.assertTrue(view["has_token"])
+        self.assertTrue(view["enabled"])
+        self.assertEqual(view["agents"], ["gshost"])
         self.assertEqual(view["token_fingerprint"], digest1[:12])
         self.assertGreater(view["token_created"], 0)
         self.assertNotIn("token_hash", view)
@@ -730,14 +732,16 @@ class IntegrationApiTests(unittest.TestCase):
         self.assertNotIn(token1, audit_text)
         self.assertNotIn(digest1, audit_text)
 
-        # The token is not active until the integration is enabled.
-        status, _, _ = self.call(
+        # Rotating the token activates the integration immediately.
+        status, _, body = self.call(
             "GET", "/api/integration/health",
             headers={"Authorization": f"Bearer {token1}"},
         )
-        self.assertEqual(status, 503)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["agents"], ["gshost"])
 
-        # Enable it for the gshost agent; UI token wins over the env fallback.
+        # Explicitly enabling it again keeps it active; UI token wins over
+        # the env fallback.
         with mock.patch.object(
             gateway, "INTEGRATION_TOKEN", "env-token-" + "e" * 32
         ), mock.patch.object(
@@ -861,6 +865,95 @@ class IntegrationApiTests(unittest.TestCase):
             events = [row["event"] for row in self.audit_events()]
             self.assertIn("admin_integration_token_revoked", events)
 
+    def test_integration_token_rotate_enables_and_provisions_gshost(self) -> None:
+        self.seed([])
+        cookie = self.admin_login()
+        status, _, body = self.admin_post(
+            "/api/admin/settings",
+            {"action": "integration_token_rotate"}, cookie,
+        )
+        self.assertEqual(status, 200, body)
+        data = json.loads(body)
+        token1 = data["token"]
+        view = data["settings"]["integration"]
+        self.assertTrue(view["enabled"])
+        self.assertEqual(view["agents"], ["gshost"])
+        self.assertTrue(view["has_token"])
+        state = data
+        self.assertEqual(
+            [row["id"] for row in state["tunnels"]["agents"]], ["gshost"]
+        )
+        self.assertEqual(state["tunnels"]["agents"][0]["enrollment"], "pending")
+        stored = self.gw.settings.snapshot()
+        self.assertTrue(stored["integration"]["enabled"])
+        self.assertEqual(stored["integration"]["agents"], ["gshost"])
+        self.assertEqual(
+            stored["integration"]["token_hash"],
+            hashlib.sha256(token1.encode("utf-8")).hexdigest(),
+        )
+        self.assertEqual(
+            stored["tunnels"]["agents"][0]["id"], "gshost"
+        )
+        without_token = {k: v for k, v in data.items() if k != "token"}
+        self.assertNotIn("token_hash", json.dumps(without_token))
+        self.assertNotIn(token1, json.dumps(without_token))
+        rotated = [
+            row for row in self.audit_events()
+            if row["event"] == "admin_integration_token_rotated"
+        ]
+        self.assertTrue(rotated)
+        self.assertEqual(rotated[-1].get("created_agents"), "gshost")
+        self.assertEqual(rotated[-1].get("enabled"), True)
+
+        # The generated token works immediately and ensure can issue the
+        # agent config without any separate enable step.
+        headers = {"Authorization": f"Bearer {token1}"}
+        status, _, body = self.call(
+            "GET", "/api/integration/health", headers=headers
+        )
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["agents"], ["gshost"])
+        status, _, body = self.call(
+            "POST", "/api/integration/agent/ensure",
+            {"agent_id": "gshost", "label": "gshost"}, headers=headers,
+        )
+        self.assertEqual(status, 200, body)
+        self.assertFalse(json.loads(body)["enrolled"])
+
+        # Explicitly disabling is respected; rotating again turns it back on.
+        status, _, body = self.admin_post(
+            "/api/admin/settings",
+            {"action": "integration_settings", "enabled": False,
+             "agents": ["gshost"]},
+            cookie,
+        )
+        self.assertEqual(status, 200, body)
+        self.assertFalse(json.loads(body)["settings"]["integration"]["enabled"])
+        status, _, _ = self.call(
+            "GET", "/api/integration/health", headers=headers
+        )
+        self.assertEqual(status, 503)
+        status, _, body = self.admin_post(
+            "/api/admin/settings",
+            {"action": "integration_token_rotate"}, cookie,
+        )
+        self.assertEqual(status, 200, body)
+        token2 = json.loads(body)["token"]
+        self.assertNotEqual(token1, token2)
+        self.assertTrue(
+            json.loads(body)["settings"]["integration"]["enabled"]
+        )
+        status, _, _ = self.call(
+            "GET", "/api/integration/health",
+            headers={"Authorization": f"Bearer {token1}"},
+        )
+        self.assertEqual(status, 401)
+        status, _, _ = self.call(
+            "GET", "/api/integration/health",
+            headers={"Authorization": f"Bearer {token2}"},
+        )
+        self.assertEqual(status, 200)
+
     def test_admin_integration_validation(self) -> None:
         cookie = self.admin_login()
         # Enabling without a token is refused even when a new agent ID is
@@ -949,7 +1042,7 @@ class IntegrationApiTests(unittest.TestCase):
         self.assertTrue(any(
             row.get("created_agents") == "gshost"
             for row in self.audit_events()
-            if row["event"] == "admin_integration_updated"
+            if row["event"] == "admin_integration_token_rotated"
         ))
 
         # Explicit empty list behaves the same way.
@@ -980,7 +1073,7 @@ class IntegrationApiTests(unittest.TestCase):
         self.assertEqual(status, 200, body)
         token = json.loads(body)["token"]
 
-        # Disabled: a not-yet-existing valid ID is stored but not created.
+        # Rotating the token already provisioned the default gshost agent.
         status, _, body = self.admin_post(
             "/api/admin/settings",
             {"action": "integration_settings", "enabled": False,
@@ -992,7 +1085,9 @@ class IntegrationApiTests(unittest.TestCase):
         self.assertEqual(
             state["settings"]["integration"]["agents"], ["future_agent"]
         )
-        self.assertEqual(state["tunnels"]["agents"], [])
+        self.assertEqual(
+            [row["id"] for row in state["tunnels"]["agents"]], ["gshost"]
+        )
 
         # Enabling creates the missing agents like tunnel_agent_add.
         status, _, body = self.admin_post(
@@ -1036,7 +1131,7 @@ class IntegrationApiTests(unittest.TestCase):
             if row["event"] == "admin_integration_updated"
         ]
         self.assertTrue(any(
-            row.get("created_agents") == "gshost,future_agent"
+            row.get("created_agents") == "future_agent"
             for row in rows_audit
         ), rows_audit)
 
@@ -1328,6 +1423,11 @@ class IntegrationUiStaticTests(unittest.TestCase):
             "admin_integration_updated",
             "admin_integration_token_rotated",
             "admin_integration_token_revoked",
+            "integrationStatusBadge",
+            "Az integráció aktív",
+            "Az integráció kikapcsolva",
+            "A token generálása bekapcsolja az integrációt",
+            "Integrációs token generálva; az integráció bekapcsolva.",
         ):
             self.assertIn(needle, src, needle)
         # No manual agent ID input is required: enabling without a selection
@@ -1363,6 +1463,10 @@ class IntegrationUiStaticTests(unittest.TestCase):
             "Előbb generálj integrációs tokent.",
             "Ismeretlen alagút-ügynök.",
             "Érvénytelen integrációs beállítás.",
+            "A token generálása bekapcsolja az integrációt, és szükség esetén létrehozza a gshost ügynököt.",
+            "Az integráció aktív",
+            "Az integráció kikapcsolva",
+            "Integrációs token generálva; az integráció bekapcsolva.",
         ]
         for key in keys:
             self.assertIn(f"'{key}':", en, f"missing EN translation: {key}")

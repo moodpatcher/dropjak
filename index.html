@@ -4429,6 +4429,10 @@ const I18N = {
     'Az integrációs beállítások mentése nem sikerült.': 'Saving the integration settings failed.',
     'Új token generálása? A korábbi token azonnal érvénytelenné válik.': 'Generate a new token? The previous token becomes invalid immediately.',
     'Integrációs token generálva.': 'Integration token generated.',
+    'A token generálása bekapcsolja az integrációt, és szükség esetén létrehozza a gshost ügynököt.': 'Generating a token enables the integration and creates the gshost agent if needed.',
+    'Az integráció aktív': 'Integration active',
+    'Az integráció kikapcsolva': 'Integration disabled',
+    'Integrációs token generálva; az integráció bekapcsolva.': 'Integration token generated; the integration has been enabled.',
     'Az integrációs token generálása nem sikerült.': 'Generating the integration token failed.',
     'Visszavonod az integrációs tokent? Az integráció kikapcsol.': 'Revoke the integration token? The integration is disabled.',
     'Integrációs token visszavonva.': 'Integration token revoked.',
@@ -5589,6 +5593,10 @@ const I18N = {
     'Az integrációs beállítások mentése nem sikerült.': 'Speichern der Integrationseinstellungen fehlgeschlagen.',
     'Új token generálása? A korábbi token azonnal érvénytelenné válik.': 'Neues Token erzeugen? Das bisherige Token wird sofort ungültig.',
     'Integrációs token generálva.': 'Integrationstoken erzeugt.',
+    'A token generálása bekapcsolja az integrációt, és szükség esetén létrehozza a gshost ügynököt.': 'Das Erzeugen eines Tokens aktiviert die Integration und erstellt bei Bedarf den Agenten gshost.',
+    'Az integráció aktív': 'Integration aktiv',
+    'Az integráció kikapcsolva': 'Integration deaktiviert',
+    'Integrációs token generálva; az integráció bekapcsolva.': 'Integrationstoken erzeugt; die Integration wurde aktiviert.',
     'Az integrációs token generálása nem sikerült.': 'Erzeugen des Integrationstokens fehlgeschlagen.',
     'Visszavonod az integrációs tokent? Az integráció kikapcsol.': 'Integrationstoken widerrufen? Die Integration wird deaktiviert.',
     'Integrációs token visszavonva.': 'Integrationstoken widerrufen.',
@@ -11681,7 +11689,10 @@ async function rotateIntegrationToken() {
     delete data.token;
     adminState = data;
     integrationTokenReveal = token;
-    adminFlash = { text: tr('Integrációs token generálva.'), kind: 'ok' };
+    adminFlash = {
+      text: tr('Integrációs token generálva; az integráció bekapcsolva.'),
+      kind: 'ok'
+    };
     renderAdminPanel();
   } catch (err) {
     if (adminSessionEnded(err)) return;
@@ -11731,12 +11742,19 @@ function renderIntegrationSection(settings) {
       text: tr('A .env-ben beállított token aktív. Az itt mentett beállítások felülírják.')
     }));
   }
+  const integrationStatusBadge = () => el('span', {
+    class: 'status-pill' + (integration.enabled ? '' : ' neutral')
+  },
+    el('span', { class: 'dot' }),
+    tr(integration.enabled ? 'Az integráció aktív' : 'Az integráció kikapcsolva')
+  );
   if (integrationTokenReveal) {
     const tokenText = integrationTokenReveal;
     section.append(el('div', {
       class: 'tunnel-enroll-token', id: 'integration-token-reveal'
     },
       el('b', { text: tr('Friss integrációs token:') }),
+      integrationStatusBadge(),
       el('span', {
         text: tr('Ez a token csak most látható. Másold ki, és itt add meg a külső szolgáltatásban; később már nem jeleníthető meg.')
       }),
@@ -11755,7 +11773,8 @@ function renderIntegrationSection(settings) {
     ));
   }
   const tokenField = el('div', { class: 'field' },
-    el('label', { text: tr('Integrációs token') })
+    el('label', { text: tr('Integrációs token') }),
+    el('div', { class: 'chip-row' }, integrationStatusBadge())
   );
   if (hasToken) {
     tokenField.append(el('p', { class: 'port-hint' },
@@ -11768,6 +11787,10 @@ function renderIntegrationSection(settings) {
       class: 'port-hint', text: tr('Nincs még generált token.')
     }));
   }
+  tokenField.append(el('p', {
+    class: 'port-hint',
+    text: tr('A token generálása bekapcsolja az integrációt, és szükség esetén létrehozza a gshost ügynököt.')
+  }));
   tokenField.append(el('div', { class: 'form-actions' },
     el('button', {
       type: 'button', class: 'ghost small',
