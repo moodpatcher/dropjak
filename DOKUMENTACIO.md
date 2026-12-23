@@ -1220,13 +1220,13 @@ environment lives in `/etc/dropjak/update-agent.env`; its timer is
 
 ### 11. Testing
 #### 11.1. Local unit and API tests
-The full suite in the 3.29.0 local working directory is **1410 tests**, all OK. Running it in the repository's usual way:
+The full suite in the 3.29.0 local working directory is **1412 tests**, all OK. Running it in the repository's usual way:
 
 ```bash
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-The result of the 2026-12-22 run: 1410 tests OK. The 2026-10-23 run was 985 tests OK (119 s). The syntax check of the portal's inline JavaScript (`node --check`) is also OK.
+The result of the 2026-12-22 run: 1412 tests OK. The 2026-10-23 run was 985 tests OK (119 s). The syntax check of the portal's inline JavaScript (`node --check`) is also OK.
 
 The 3.25.x test groups cover the host update agent (check and update requests, pull/build order, rollback, stale and unknown requests, symlinked status directory), the status parser and derived flags (`test_update_agent`, `test_update_status`), the admin update API (auth, step-up, queued-update precedence) and the update-tab UI wiring and translations. The new test groups of 3.24.0: the multi-port schema and per-index pairing of lists/ranges (`test_tunnels`, `test_tunnel_ui`), mapping expansion and `both` merging (`test_tunnels`, `test_tunnel_agent`), resolution of service rules, their collection membership and fail-closed behavior (`test_gateway`, `test_tunnels`), atomic rewrite and audit of direct `users`/`groups` assignment (`test_tunnels`), lifecycle limits of the referenced service/agent (`test_tunnels`), WAN-only pre-auth rules of public port services and their absence in private/domain/disabled cases (`test_tunnels`), validation of domain services, automatic internal port allocation in the 41000–60999 range and its collision handling (`test_tunnels`), domain target resolution, public/private `/api/proxy/auth` behavior and domain-rule lifecycle limits (`test_tunnels`), as well as the single-network home agent installer and containment check (`test_tunnel_agent`). The admin protection of the service availability test, rejection of unknown/disabled targets, TCP success/rejection/timeout and UDP silence/ICMP cases, the four-mapping limit and concurrency, and the secret-free audit are covered by `test_tunnels`; the single-form panel and the markers of the Test button are covered by `test_tunnel_ui`. Allowing disabling of the referenced service/agent, fail-closed access and session revocation, as well as admin protection, read-only nature and `last_sync` calculation of `GET /api/admin/tunnels/status`, are checked by `test_tunnels`; the status refresh button, the active/disabled pill and the inline error markers are checked by `test_tunnel_ui`.
 
@@ -1239,7 +1239,7 @@ Test files and counts:
 | `tests/test_live_cli.py` | 40 | CLI commands, daemon connection, local fallback. |
 | `tests/test_proxy.py` | 39 | Domain proxy, routes, visibility. |
 | `tests/test_port_proxy.py` | 32 | Port proxy entries, DNAT, collisions. |
-| `tests/test_tunnel_agent.py` | 55 | Agent wire format, one port/listener entry, nft rules, configuration; single-network installer and containment check. |
+| `tests/test_tunnel_agent.py` | 102 | Agent wire format, one port/listener entry, nft rules, configuration, resolution/subnet checks and unresolvable-target skipping; single-network installer and containment check. |
 | `tests/test_revocation.py` | 29 | Revocation, durability, conntrack, restart. |
 | `tests/test_fail2ban_drop_metrics.py` | 25 | Three independent signals, threshold migration, ban release, event store, env defaults, audit breakdown. |
 | `tests/test_port_ranges.py` | 24 | Port ranges, overlap, forbidden ports. |
@@ -5625,6 +5625,12 @@ The running version is stored in [`VERSION`](VERSION).
   keeps the previous ruleset. If every service is unresolvable, an empty
   ruleset is applied (no service exposed) and the sync succeeds, avoiding a
   failure every 30 seconds.
+- **Caddy admin socket self-heal.** On every portal start the entrypoint
+  now also repairs an existing `/run/caddy-admin/admin.sock` ownership/mode
+  (`root:hatarvedelem 0660`, without following symlinks) in addition to the
+  setgid `root:hatarvedelem 2750` directory, so a stale socket group from an
+  earlier image build or a pre-setgid socket no longer leaves the portal
+  with `EACCES` on the Caddy admin API.
 - **Tests.** `tests/test_integration_api.py` covers health/auth, scoping,
   tunnel service upsert/validation/referenced delete, rule upsert and direct
   assignments, idempotent deletes, no-op PUT session preservation, collection
@@ -5633,7 +5639,7 @@ The running version is stored in [`VERSION`](VERSION).
   wiring/translations, agent ensure create/enroll/re-enroll and legacy
   conversion, auto-creation from integration settings and the bundled agent
   source endpoint.
-- Full suite: 1410 tests, all OK.
+- Full suite: 1412 tests, all OK.
 
 ### [3.28.0] - 2026-12-22
 

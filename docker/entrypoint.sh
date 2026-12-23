@@ -208,6 +208,15 @@ ensure_caddy_admin_dir() {
     [ -d "$_dir" ] || return 0
     chown "0:$APP_USER" "$_dir" && chmod 2750 "$_dir" \
         || log "WARNING: cannot set the permissions of the Caddy admin directory: $_dir"
+    # An existing socket keeps the group it was created with: if the portal
+    # image's group changed after a rebuild, or the socket predates the setgid
+    # directory, the portal gets EACCES even though the directory is correct.
+    # Repair it without restarting Caddy; a missing socket inherits the group
+    # when Caddy creates it.
+    if [ -S "$_sock" ] && [ ! -L "$_sock" ]; then
+        chown "0:$APP_USER" "$_sock" && chmod 0660 "$_sock" \
+            || log "WARNING: cannot set the permissions of the Caddy admin socket: $_sock"
+    fi
 }
 
 stage_admin_secret() {
