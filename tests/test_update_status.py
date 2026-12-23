@@ -220,9 +220,33 @@ class UpdateUiWiringTests(unittest.TestCase):
             "megszakad, az SSH pedig bezárulhat. Az update automatikus "
             "biztonsági mentést készít. Tartsd kéznél a szolgáltatói "
             "konzolt, ha az új verzió nem indulna el.",
+            "Az ellenőrzés kész: naprakész.",
+            "Az ellenőrzés kész: rendszerfrissítés érhető el.",
+            "Az ellenőrzés befejeződött.",
+            "Az ellenőrzés nem fejeződött be időben.",
         ):
             self.assertIn(f"'{text}':", en, f"missing English: {text}")
             self.assertIn(f"'{text}':", de, f"missing German: {text}")
+
+    def test_a_manual_check_finishes_and_clears_the_pending_state(self) -> None:
+        # The check request must resolve when the status moves on, otherwise
+        # "the check has started" stays on screen and the buttons stay disabled.
+        for needle in (
+            "let adminUpdatePendingAction = null;",
+            "let adminUpdateCheckBaseline = null;",
+            "function resolveUpdatePending(data)",
+            "resolveUpdatePending(data);",
+            "adminUpdatePendingAction = 'check';",
+            "adminUpdateCheckBaseline = {",
+            "adminUpdateRequestedUntil = 0;",
+            "Az ellenőrzés kész: naprakész.",
+            "Az ellenőrzés nem fejeződött be időben.",
+        ):
+            self.assertIn(needle, self.source)
+        # The resolution runs right after the fresh state is stored.
+        stored = self.source.index("adminUpdateState = data;\n    adminUpdateError = '';")
+        resolved = self.source.index("resolveUpdatePending(data);", stored)
+        self.assertLess(resolved - stored, 80)
 
 
 if __name__ == "__main__":

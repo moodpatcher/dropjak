@@ -4083,6 +4083,10 @@ const I18N = {
     'A frissítés fut. A portál újraindulásakor az oldal kapcsolata megszakadhat; jelentkezz be újra, és itt látod az eredményt.': 'The update is running. The page may lose its connection when the portal restarts; sign in again and the result will be shown here.',
     'A frissítés újraindítja a portált, ezért a munkamenet megszakad, az SSH pedig bezárulhat. Az update automatikus biztonsági mentést készít. Tartsd kéznél a szolgáltatói konzolt, ha az új verzió nem indulna el.': 'The update restarts the portal, so the session ends and SSH may close. The update makes an automatic backup. Keep the provider console at hand in case the new version does not start.',
     'Az ellenőrzés elindult…': 'The check has started…',
+    'Az ellenőrzés kész: naprakész.': 'Check complete: up to date.',
+    'Az ellenőrzés kész: rendszerfrissítés érhető el.': 'Check complete: an update is available.',
+    'Az ellenőrzés befejeződött.': 'The check has finished.',
+    'Az ellenőrzés nem fejeződött be időben.': 'The check did not finish in time.',
     'A frissítés elindult. A portál újraindul; jelentkezz be újra, és itt látod az eredményt.': 'The update has started. The portal will restart; sign in again and the result will be shown here.',
     'A frissítés újraindítja a portált, és a munkamenet megszakad. Folytatod?': 'The update restarts the portal and ends the session. Continue?',
     'A portál újraindul; az oldal kapcsolata megszakadt. Próbálkozom újra…': 'The portal is restarting; the page lost its connection. Retrying…',
@@ -5235,6 +5239,10 @@ const I18N = {
     'A frissítés fut. A portál újraindulásakor az oldal kapcsolata megszakadhat; jelentkezz be újra, és itt látod az eredményt.': 'Die Aktualisierung läuft. Beim Neustart des Portals kann die Seitenverbindung abbrechen; melde dich erneut an, das Ergebnis erscheint hier.',
     'A frissítés újraindítja a portált, ezért a munkamenet megszakad, az SSH pedig bezárulhat. Az update automatikus biztonsági mentést készít. Tartsd kéznél a szolgáltatói konzolt, ha az új verzió nem indulna el.': 'Die Aktualisierung startet das Portal neu; die Sitzung endet und SSH kann sich schließen. Die Aktualisierung erstellt automatisch eine Sicherung. Halte die Anbieterkonsole bereit, falls die neue Version nicht startet.',
     'Az ellenőrzés elindult…': 'Die Prüfung wurde gestartet…',
+    'Az ellenőrzés kész: naprakész.': 'Prüfung abgeschlossen: aktuell.',
+    'Az ellenőrzés kész: rendszerfrissítés érhető el.': 'Prüfung abgeschlossen: Aktualisierung verfügbar.',
+    'Az ellenőrzés befejeződött.': 'Die Prüfung ist abgeschlossen.',
+    'Az ellenőrzés nem fejeződött be időben.': 'Die Prüfung wurde nicht rechtzeitig abgeschlossen.',
     'A frissítés elindult. A portál újraindul; jelentkezz be újra, és itt látod az eredményt.': 'Die Aktualisierung wurde gestartet. Das Portal wird neu gestartet; melde dich erneut an, das Ergebnis erscheint hier.',
     'A frissítés újraindítja a portált, és a munkamenet megszakad. Folytatod?': 'Die Aktualisierung startet das Portal neu und beendet die Sitzung. Fortsetzen?',
     'A portál újraindul; az oldal kapcsolata megszakadt. Próbálkozom újra…': 'Das Portal wird neu gestartet; die Seitenverbindung ist unterbrochen. Ich versuche es erneut…',
@@ -6449,6 +6457,8 @@ let adminUpdateTimer = null;  // poll on the update tab / during an update
 let adminUpdateLoading = false;
 let adminUpdateError = '';
 let adminUpdateRequestedUntil = 0; // an action was queued; poll until this time
+let adminUpdatePendingAction = null; // 'check' | 'update' | null (queued action)
+let adminUpdateCheckBaseline = null; // {checkedAt, state, seenChecking} for a queued check
 let adminUpdateRenderSignature = '';
 let adminUpdateLogOpen = null;   // null: follow the state, otherwise the user's choice
 let adminEdit = null;         // {kind:'user'|'group'|'rule', id:string|null}
@@ -7554,6 +7564,8 @@ function endSession(text, ok) {
   stopAdminUpdatePoll();
   adminUpdateState = null;
   adminUpdateRequestedUntil = 0;
+  adminUpdatePendingAction = null;
+  adminUpdateCheckBaseline = null;
   adminUpdateError = '';
   updateAdminBadge();
   setView('login');
@@ -11273,6 +11285,67 @@ function stopAdminUpdatePoll() {
     adminUpdateTimer = null;
   }
 }
+// A kézzel kért ellenőrzés lezárása: amint a státusz frissült (vagy megjelent
+// a 'checking' és véget ért), a "elindult" üzenet helyére az eredmény kerül, és
+// a kérésre várakozó állapot (letiltott gomb, 2 mp-es poll) is megszűnik.
+function resolveUpdatePending(data) {
+  if (!adminUpdatePendingAction) return;
+  const state = (data && data.state) || '';
+  if (adminUpdatePendingAction === 'check') {
+    const baseline = adminUpdateCheckBaseline;
+    if (baseline) {
+      if (state === 'checking') {
+        baseline.seenChecking = true;
+        return;
+      }
+      const checkedAt = Number(data && data.checked_at) || 0;
+      const finished = checkedAt > baseline.checkedAt ||
+        (baseline.seenChecking && state !== 'updating');
+      if (finished) {
+        adminUpdatePendingAction = null;
+        adminUpdateCheckBaseline = null;
+        adminUpdateRequestedUntil = 0;
+        if (state === 'up_to_date') {
+          adminFlash = { text: 'Az ellenőrzés kész: naprakész.', kind: 'ok' };
+        } else if (state === 'available' || (data && data.update_available)) {
+          adminFlash = {
+            text: 'Az ellenőrzés kész: rendszerfrissítés érhető el.',
+            kind: 'ok'
+          };
+        } else if (state === 'check_failed') {
+          adminFlash = {
+            text: (data && data.check_error) || 'Az ellenőrzés nem sikerült.',
+            kind: 'err'
+          };
+        } else if (state === 'diverged') {
+          adminFlash = { text: 'A helyi kód eltér a távolitól.', kind: 'err' };
+        } else if (state === 'unsupported') {
+          adminFlash = {
+            text: 'Ez a telepítés nem támogatja a webes frissítést.',
+            kind: 'err'
+          };
+        } else if (state !== 'updating') {
+          adminFlash = { text: 'Az ellenőrzés befejeződött.', kind: 'ok' };
+        }
+        return;
+      }
+    }
+    if (Date.now() >= adminUpdateRequestedUntil) {
+      adminUpdatePendingAction = null;
+      adminUpdateCheckBaseline = null;
+      adminUpdateRequestedUntil = 0;
+      adminFlash = {
+        text: 'Az ellenőrzés nem fejeződött be időben.',
+        kind: 'err'
+      };
+    }
+    return;
+  }
+  if (Date.now() >= adminUpdateRequestedUntil) {
+    adminUpdatePendingAction = null;
+    adminUpdateRequestedUntil = 0;
+  }
+}
 function scheduleAdminUpdatePoll(delay) {
   stopAdminUpdatePoll();
   if (activeView !== 'admin') return;
@@ -11308,6 +11381,7 @@ async function loadAdminUpdate(showLoading, quiet) {
     if (epoch !== authEpoch) return;
     adminUpdateState = data;
     adminUpdateError = '';
+    resolveUpdatePending(data);
   } catch (err) {
     if (epoch !== authEpoch) return;
     if (adminSessionEnded(err)) return;
@@ -11516,6 +11590,12 @@ async function requestUpdateAction(action) {
     try {
       await postJson('/api/admin/update', { action: 'check' });
       adminFlash = { text: 'Az ellenőrzés elindult…', kind: 'ok' };
+      adminUpdatePendingAction = 'check';
+      adminUpdateCheckBaseline = {
+        checkedAt: Number((adminUpdateState && adminUpdateState.checked_at) || 0),
+        state: (adminUpdateState && adminUpdateState.state) || '',
+        seenChecking: false
+      };
       adminUpdateRequestedUntil = Date.now() + 20000;
       adminUpdateError = '';
       renderAdminPanel();
@@ -11539,6 +11619,8 @@ async function requestUpdateAction(action) {
       text: 'A frissítés elindult. A portál újraindul; jelentkezz be újra, és itt látod az eredményt.',
       kind: 'ok'
     };
+    adminUpdatePendingAction = 'update';
+    adminUpdateCheckBaseline = null;
     adminUpdateRequestedUntil = Date.now() + 120000;
     adminUpdateError = '';
     renderAdminPanel();
