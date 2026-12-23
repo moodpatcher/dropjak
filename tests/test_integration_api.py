@@ -36,6 +36,7 @@ def key(byte: bytes) -> str:
 KEY_A = key(b"a")
 KEY_B = key(b"b")
 KEY_C = key(b"c")
+KEY_D = key(b"d")
 TOKEN = "t" * 32
 INT_TOKEN = "integration-token-" + "x" * 32
 AUTH = {"Authorization": f"Bearer {INT_TOKEN}"}
@@ -85,6 +86,13 @@ def tunnels(agents=None, **over) -> dict:
     return data
 
 
+def canonical_sha(value) -> str:
+    raw = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
 def _solve(challenge: dict) -> dict:
     zeros = "0" * int(challenge["difficulty"])
     number = 0
@@ -101,6 +109,15 @@ class FakeTunnelManager:
     def __init__(self) -> None:
         self.reconciled: list[dict] = []
         self.removed = 0
+        self.counter = 0
+
+    def generate_keys(self) -> dict:
+        self.counter += 1
+        return {
+            "private_key": key(bytes([self.counter])),
+            "public_key": key(bytes([self.counter + 40])),
+            "preshared_key": key(bytes([self.counter + 80])),
+        }
 
     def reconcile(self, state: dict) -> bool:
         self.reconciled.append(state)
@@ -846,18 +863,8 @@ class IntegrationApiTests(unittest.TestCase):
 
     def test_admin_integration_validation(self) -> None:
         cookie = self.admin_login()
-        # No tunnel agent yet: enabling is refused.
-        status, _, body = self.admin_post(
-            "/api/admin/settings",
-            {"action": "integration_settings", "enabled": True,
-             "agents": ["gshost"]},
-            cookie,
-        )
-        self.assertEqual(status, 400, body)
-        self.assertEqual(json.loads(body)["code"], "integration_no_agent")
-
-        self.seed([agent(), agent("other", address="10.77.0.3")])
-        # Token is required before enabling.
+        # Enabling without a token is refused even when a new agent ID is
+        # supplied (the agent can be created, but the token is required).
         status, _, body = self.admin_post(
             "/api/admin/settings",
             {"action": "integration_settings", "enabled": True,
@@ -867,6 +874,7 @@ class IntegrationApiTests(unittest.TestCase):
         self.assertEqual(status, 400, body)
         self.assertEqual(json.loads(body)["code"], "integration_no_token")
 
+        self.seed([agent(), agent("other", address="10.77.0.3")])
         status, _, body = self.admin_post(
             "/api/admin/settings",
             {"action": "integration_token_rotate"}, cookie,
@@ -874,7 +882,7 @@ class IntegrationApiTests(unittest.TestCase):
         self.assertEqual(status, 200, body)
         token = json.loads(body)["token"]
 
-        # Enabled requires at least one selected agent.
+        # Enabled requires at least one selected or new agent ID.
         status, _, body = self.admin_post(
             "/api/admin/settings",
             {"action": "integration_settings", "enabled": True, "agents": []},
@@ -883,17 +891,16 @@ class IntegrationApiTests(unittest.TestCase):
         self.assertEqual(status, 400, body)
         self.assertEqual(json.loads(body)["code"], "integration_no_agent")
 
-        # Unknown agent and invalid payloads.
-        status, _, body = self.admin_post(
-            "/api/admin/settings",
-            {"action": "integration_settings", "enabled": True,
-             "agents": ["nope"]},
-            cookie,
-        )
-        self.assertEqual(status, 400, body)
-        self.assertEqual(
-            json.loads(body)["code"], "integration_unknown_agent"
-        )
+        # Invalid agent IDs and invalid payloads are rejected.
+        for bad in (["Bad ID"], ["UPPER"], ["-bad"], ["x" * 33]):
+            status, _, body = self.admin_post(
+                "/api/admin/settings",
+                {"action": "integration_settings", "enabled": True,
+                 "agents": bad},
+                cookie,
+            )
+            self.assertEqual(status, 400, f"{bad}: {body}")
+            self.assertEqual(json.loads(body)["code"], "integration_invalid")
         status, _, body = self.admin_post(
             "/api/admin/settings",
             {"action": "integration_settings", "enabled": "yes",
@@ -916,6 +923,271 @@ class IntegrationApiTests(unittest.TestCase):
             headers={"Authorization": f"Bearer {token}"},
         )
         self.assertEqual(status, 503)
+
+    def test_admin_integration_auto_creates_missing_agents(self) -> None:
+        self.seed([])
+        cookie = self.admin_login()
+        status, _, body = self.admin_post(
+            "/api/admin/settings",
+            {"action": "integration_token_rotate"}, cookie,
+        )
+        self.assertEqual(status, 200, body)
+        token = json.loads(body)["token"]
+
+        # Disabled: a not-yet-existing valid ID is stored but not created.
+        status, _, body = self.admin_post(
+            "/api/admin/settings",
+            {"action": "integration_settings", "enabled": False,
+             "agents": ["future_agent"]},
+            cookie,
+        )
+        self.assertEqual(status, 200, body)
+        state = json.loads(body)
+        self.assertEqual(
+            state["settings"]["integration"]["agents"], ["future_agent"]
+        )
+        self.assertEqual(state["tunnels"]["agents"], [])
+
+        # Enabling creates the missing agents like tunnel_agent_add.
+        status, _, body = self.admin_post(
+            "/api/admin/settings",
+            {"action": "integration_settings", "enabled": True,
+             "agents": ["gshost", "future_agent"]},
+            cookie,
+        )
+        self.assertEqual(status, 200, body)
+        state = json.loads(body)
+        self.assertEqual(
+            state["settings"]["integration"]["agents"],
+            ["gshost", "future_agent"],
+        )
+        rows = state["tunnels"]["agents"]
+        self.assertEqual([row["id"] for row in rows],
+                         ["gshost", "future_agent"])
+        self.assertEqual([row["address"] for row in rows],
+                         ["10.77.0.2", "10.77.0.3"])
+        for row in rows:
+            self.assertTrue(row["enabled"])
+            self.assertEqual(row["services"], [])
+            self.assertEqual(row["enrollment"], "pending")
+        stored = self.gw.settings.snapshot()["tunnels"]
+        self.assertTrue(stored["server_private_key"])
+        self.assertTrue(stored["server_public_key"])
+        for row in stored["agents"]:
+            self.assertEqual(row["public_key"], None)
+            self.assertTrue(row["enroll_token_hash"])
+            self.assertGreater(row["enroll_expires"], int(time.time()))
+            self.assertNotIn("private_key", row)
+            self.assertNotIn("token", row)
+        text = json.dumps(state)
+        self.assertNotIn(token, text)
+        self.assertNotIn(
+            hashlib.sha256(token.encode()).hexdigest(), text
+        )
+        self.assertNotIn("token_hash", text)
+        rows_audit = [
+            row for row in self.audit_events()
+            if row["event"] == "admin_integration_updated"
+        ]
+        self.assertTrue(any(
+            row.get("created_agents") == "gshost,future_agent"
+            for row in rows_audit
+        ), rows_audit)
+
+    def test_integration_agent_ensure_create_enroll_reenroll(self) -> None:
+        self.seed([])
+        env_token = "env-ensure-" + "q" * 32
+        with mock.patch.object(gateway, "INTEGRATION_TOKEN", env_token), \
+                mock.patch.object(
+                    gateway, "INTEGRATION_AGENTS", frozenset({"gshost"})
+                ):
+            headers = {"Authorization": f"Bearer {env_token}"}
+
+            # Out-of-scope agent cannot be created.
+            status, _, body = self.call(
+                "POST", "/api/integration/agent/ensure",
+                {"agent_id": "other", "label": "Other"}, headers=headers,
+            )
+            self.assertEqual(status, 404, body)
+            self.assertEqual(json.loads(body)["code"], "unknown_agent")
+            self.assertEqual(
+                self.gw.settings.snapshot()["tunnels"]["agents"], []
+            )
+
+            # Missing agent: created with pending enrollment and config.
+            status, _, body = self.call(
+                "POST", "/api/integration/agent/ensure",
+                {"agent_id": "gshost", "label": "gshost",
+                 "reenroll": False},
+                headers=headers,
+            )
+            self.assertEqual(status, 200, body)
+            result = json.loads(body)
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["agent_id"], "gshost")
+            self.assertFalse(result["enrolled"])
+            config = result["config"]
+            self.assertEqual(config["format"], "dropjak-agent")
+            self.assertEqual(config["version"], 2)
+            self.assertEqual(config["agent"]["id"], "gshost")
+            self.assertEqual(config["agent"]["label"], "gshost")
+            self.assertEqual(config["agent"]["address"], "10.77.0.2")
+            token1 = config["enroll"]["token"]
+            self.assertGreaterEqual(len(token1), 32)
+            self.assertEqual(result["config_sha256"], canonical_sha(config))
+            hash1 = hashlib.sha256(token1.encode("utf-8")).hexdigest()
+            stored_agent = self.gw.settings.snapshot()["tunnels"]["agents"][0]
+            self.assertEqual(stored_agent["enroll_token_hash"], hash1)
+            self.assertGreater(stored_agent["enroll_expires"], int(time.time()))
+            self.assertIsNone(stored_agent["public_key"])
+            raw_settings = Path(self.gw.settings.path).read_text(encoding="utf-8")
+            self.assertNotIn(token1, raw_settings)
+            audit1 = json.dumps(self.audit_events())
+            self.assertIn("integration_agent_created",
+                          [row["event"] for row in self.audit_events()])
+            self.assertNotIn(token1, audit1)
+
+            # Existing pending agent: a fresh enrollment token is issued.
+            status, _, body = self.call(
+                "POST", "/api/integration/agent/ensure",
+                {"agent_id": "gshost", "label": "gshost"}, headers=headers,
+            )
+            self.assertEqual(status, 200, body)
+            result = json.loads(body)
+            self.assertFalse(result["enrolled"])
+            token2 = result["config"]["enroll"]["token"]
+            self.assertNotEqual(token1, token2)
+            stored_agent = self.gw.settings.snapshot()["tunnels"]["agents"][0]
+            self.assertEqual(
+                stored_agent["enroll_token_hash"],
+                hashlib.sha256(token2.encode("utf-8")).hexdigest(),
+            )
+            self.assertIn("integration_agent_enroll_issued",
+                          [row["event"] for row in self.audit_events()])
+
+            # Mark the agent enrolled, as a successful enrollment would.
+            snapshot = self.gw.settings.snapshot()
+            snapshot.pop("error", None)
+            row = next(
+                item for item in snapshot["tunnels"]["agents"]
+                if item["id"] == "gshost"
+            )
+            row.pop("enroll_token_hash", None)
+            row.pop("enroll_expires", None)
+            row["public_key"] = KEY_D
+            row["preshared_key"] = KEY_C
+            row["sync_token_hash"] = settings_store.token_hash("s" * 43)
+            self.gw.settings.commit(snapshot)
+
+            # Enrolled and no re-enroll: config-free answer, no change.
+            before = self.gw.settings.snapshot()
+            status, _, body = self.call(
+                "POST", "/api/integration/agent/ensure",
+                {"agent_id": "gshost", "label": "gshost",
+                 "reenroll": False},
+                headers=headers,
+            )
+            self.assertEqual(status, 200, body)
+            self.assertEqual(
+                json.loads(body),
+                {"ok": True, "agent_id": "gshost", "enrolled": True},
+            )
+            self.assertEqual(self.gw.settings.snapshot(), before)
+
+            # Re-enroll: drops the peer state and issues new config/token.
+            status, _, body = self.call(
+                "POST", "/api/integration/agent/ensure",
+                {"agent_id": "gshost", "label": "gshost",
+                 "reenroll": True},
+                headers=headers,
+            )
+            self.assertEqual(status, 200, body)
+            result = json.loads(body)
+            self.assertFalse(result["enrolled"])
+            token3 = result["config"]["enroll"]["token"]
+            self.assertNotIn(token3, (token1, token2))
+            self.assertEqual(result["config_sha256"],
+                             canonical_sha(result["config"]))
+            stored_agent = self.gw.settings.snapshot()["tunnels"]["agents"][0]
+            self.assertIsNone(stored_agent["public_key"])
+            self.assertEqual(stored_agent["preshared_key"], "")
+            self.assertEqual(stored_agent["sync_token_hash"], "")
+            self.assertEqual(
+                stored_agent["enroll_token_hash"],
+                hashlib.sha256(token3.encode("utf-8")).hexdigest(),
+            )
+            audit_text = json.dumps(self.audit_events())
+            self.assertIn("integration_agent_reenrolled",
+                          [row["event"] for row in self.audit_events()])
+            for secret in (token1, token2, token3, hash1):
+                self.assertNotIn(secret, audit_text)
+
+    def test_integration_agent_ensure_converts_legacy_agent(self) -> None:
+        self.seed([agent("gshost", services=[service("srv-1")])])
+        env_token = "env-legacy-" + "l" * 32
+        with mock.patch.object(gateway, "INTEGRATION_TOKEN", env_token), \
+                mock.patch.object(
+                    gateway, "INTEGRATION_AGENTS", frozenset({"gshost"})
+                ):
+            status, _, body = self.call(
+                "POST", "/api/integration/agent/ensure",
+                {"agent_id": "gshost", "label": "gshost"},
+                headers={"Authorization": f"Bearer {env_token}"},
+            )
+            self.assertEqual(status, 200, body)
+            result = json.loads(body)
+            self.assertFalse(result["enrolled"])
+            config = result["config"]
+            self.assertEqual(config["version"], 2)
+            self.assertNotIn("private_key", config["wireguard"])
+            self.assertNotIn("token", config["sync"])
+            self.assertTrue(config["enroll"]["token"])
+            stored = self.gw.settings.snapshot()["tunnels"]["agents"][0]
+            self.assertNotIn("private_key", stored)
+            self.assertNotIn("token", stored)
+            self.assertIsNone(stored["public_key"])
+            self.assertEqual(stored["preshared_key"], "")
+            self.assertEqual(stored["sync_token_hash"], "")
+            self.assertTrue(stored["enroll_token_hash"])
+            self.assertIn("integration_agent_enroll_issued",
+                          [row["event"] for row in self.audit_events()])
+
+    def test_integration_agent_source_and_errors(self) -> None:
+        env_token = "env-source-" + "w" * 32
+        with mock.patch.object(gateway, "INTEGRATION_TOKEN", env_token), \
+                mock.patch.object(
+                    gateway, "INTEGRATION_AGENTS", frozenset({"gshost"})
+                ):
+            headers = {"Authorization": f"Bearer {env_token}"}
+            status, _, _ = self.call(
+                "GET", "/api/integration/agent/source"
+            )
+            self.assertEqual(status, 401)
+            status, _, body = self.call(
+                "GET", "/api/integration/agent/source", headers=headers
+            )
+            self.assertEqual(status, 200, body)
+            result = json.loads(body)
+            self.assertTrue(result["ok"])
+            self.assertEqual(set(result["files"]), {"Dockerfile", "agent.py"})
+            directory = server._tunnel_agent_bundle_dir()
+            self.assertTrue(directory)
+            for name in ("Dockerfile", "agent.py"):
+                expected = (Path(directory) / name).read_text(encoding="utf-8")
+                self.assertEqual(result["files"][name], expected)
+            self.assertEqual(result["sha256"],
+                             canonical_sha(result["files"]))
+
+            with tempfile.TemporaryDirectory() as empty, mock.patch.object(
+                server, "_tunnel_agent_bundle_dir", return_value=empty
+            ):
+                status, _, body = self.call(
+                    "GET", "/api/integration/agent/source", headers=headers
+                )
+                self.assertEqual(status, 503, body)
+                self.assertEqual(
+                    json.loads(body)["code"], "agent_source_unavailable"
+                )
 
     def test_env_fallback_when_ui_not_configured(self) -> None:
         self.seed([agent()])
@@ -963,6 +1235,14 @@ class IntegrationUiStaticTests(unittest.TestCase):
             "action: 'integration_token_revoke'",
             "id: 'integration-enabled'",
             "id: 'integration-token-reveal'",
+            "id: 'integration-new-agent'",
+            "name: 'integration_new_agent'",
+            "placeholder: 'gshost'",
+            "pattern: '[a-z0-9][a-z0-9_-]{0,31}'",
+            "Új agent ID",
+            "integration_agent_created",
+            "integration_agent_enroll_issued",
+            "integration_agent_reenrolled",
             "integrationTokenReveal",
             "copyText(tokenText)",
             "delete data.token",
@@ -1003,6 +1283,9 @@ class IntegrationUiStaticTests(unittest.TestCase):
             "Előbb generálj integrációs tokent.",
             "Ismeretlen alagút-ügynök.",
             "Érvénytelen integrációs beállítás.",
+            "Új agent ID",
+            "A még nem létező agent ID-t itt adhatod meg; mentéskor a Dropjak létrehozza. Több ID vesszővel is megadható.",
+            "Érvénytelen agent ID: ",
         ]
         for key in keys:
             self.assertIn(f"'{key}':", en, f"missing EN translation: {key}")

@@ -4436,6 +4436,9 @@ const I18N = {
     'Előbb generálj integrációs tokent.': 'Generate an integration token first.',
     'Ismeretlen alagút-ügynök.': 'Unknown tunnel agent.',
     'Érvénytelen integrációs beállítás.': 'Invalid integration settings.',
+    'Új agent ID': 'New agent ID',
+    'A még nem létező agent ID-t itt adhatod meg; mentéskor a Dropjak létrehozza. Több ID vesszővel is megadható.': 'Enter an agent ID that does not exist yet; saving creates it in Dropjak. Multiple IDs may be separated by commas.',
+    'Érvénytelen agent ID: ': 'Invalid agent ID: ',
   },
 
   de: {
@@ -5592,6 +5595,9 @@ const I18N = {
     'Előbb generálj integrációs tokent.': 'Erzeuge zuerst ein Integrationstoken.',
     'Ismeretlen alagút-ügynök.': 'Unbekannter Tunnel-Agent.',
     'Érvénytelen integrációs beállítás.': 'Ungültige Integrationseinstellungen.',
+    'Új agent ID': 'Neue Agent-ID',
+    'A még nem létező agent ID-t itt adhatod meg; mentéskor a Dropjak létrehozza. Több ID vesszővel is megadható.': 'Gib hier eine noch nicht vorhandene Agent-ID ein; beim Speichern wird sie in Dropjak erstellt. Mehrere IDs können durch Kommas getrennt werden.',
+    'Érvénytelen agent ID: ': 'Ungültige Agent-ID: ',
   },
 };
 
@@ -9914,6 +9920,9 @@ const AUDIT_EVENT_LABELS = {
   integration_rule_created: ['Integráció: szabály létrehozva', 'Integration: rule created', 'Integration: Regel erstellt'],
   integration_rule_updated: ['Integráció: szabály módosítva', 'Integration: rule updated', 'Integration: Regel aktualisiert'],
   integration_rule_deleted: ['Integráció: szabály törölve', 'Integration: rule deleted', 'Integration: Regel gelöscht'],
+  integration_agent_created: ['Integráció: ügynök létrehozva', 'Integration: agent created', 'Integration: Agent erstellt'],
+  integration_agent_enroll_issued: ['Integráció: beléptető token kiadva', 'Integration: enrollment token issued', 'Integration: Registrierungstoken ausgestellt'],
+  integration_agent_reenrolled: ['Integráció: ügynök újrabeléptetve', 'Integration: agent re-enrolled', 'Integration: Agent erneut registriert'],
 
   // command line
   cli_user_created: ['Felhasználó létrehozva (parancssor)', 'User created (CLI)', 'Benutzer erstellt (CLI)'],
@@ -11707,6 +11716,9 @@ function renderIntegrationSection(settings) {
   const selectedAgents = new Set(
     Array.isArray(integration.agents) ? integration.agents : []
   );
+  const missingAgents = Array.from(selectedAgents).filter(
+    id => !allAgents.some(agent => agent.id === id)
+  );
   const hasToken = !!integration.has_token;
   const section = el('div', { class: 'admin-form', id: 'integration-section' });
   section.append(el('h3', { text: tr('Integráció') }));
@@ -11806,7 +11818,21 @@ function renderIntegrationSection(settings) {
     ));
   }
 
-  const canEnable = allAgents.length > 0 && hasToken;
+  const newAgentInput = el('input', {
+    type: 'text', id: 'integration-new-agent', name: 'integration_new_agent',
+    maxlength: 32, pattern: '[a-z0-9][a-z0-9_-]{0,31}', placeholder: 'gshost',
+    value: missingAgents.join(', '), autocomplete: 'off'
+  });
+  section.append(el('div', { class: 'field' },
+    el('label', { for: 'integration-new-agent', text: tr('Új agent ID') }),
+    newAgentInput,
+    el('p', {
+      class: 'port-hint',
+      text: tr('A még nem létező agent ID-t itt adhatod meg; mentéskor a Dropjak létrehozza. Több ID vesszővel is megadható.')
+    })
+  ));
+
+  const canEnable = hasToken;
   const enabledBox = el('input', {
     type: 'checkbox', id: 'integration-enabled', name: 'integration_enabled',
     checked: !!integration.enabled, disabled: !canEnable
@@ -11826,10 +11852,27 @@ function renderIntegrationSection(settings) {
     el('button', {
       type: 'button', class: 'small',
       disabled: enabledBox.checked && !canEnable,
-      onclick: () => saveIntegrationSettings(
-        enabledBox.checked,
-        agentBoxes.filter(box => box.checked).map(box => box.value)
-      )
+      onclick: () => {
+        const raw = newAgentInput.value.trim();
+        const extra = raw ? raw.split(/[\s,]+/).filter(Boolean) : [];
+        const invalid = extra.find(
+          id => !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(id)
+        );
+        if (invalid) {
+          adminFlash = {
+            text: tr('Érvénytelen agent ID: ') + invalid, kind: 'err'
+          };
+          renderAdminPanel();
+          return;
+        }
+        const chosen = agentBoxes
+          .filter(box => box.checked)
+          .map(box => box.value);
+        saveIntegrationSettings(
+          enabledBox.checked,
+          Array.from(new Set([...chosen, ...extra]))
+        );
+      }
     }, tr('Mentés'))
   ));
   return section;

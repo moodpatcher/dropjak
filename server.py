@@ -88,6 +88,17 @@ class IntegrationError(Exception):
         self.status = status
         self.code = code
         self.extra = extra
+
+
+_INTEGRATION_AGENT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,31}$")
+
+
+def _canonical_sha256(value) -> str:
+    """Stable SHA-256 over the canonical JSON form of a value."""
+    raw = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
 # Components of the multi-log filter: the shape of event codes (lowercase, digit, _).
 AUDIT_EVENT_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
@@ -2619,6 +2630,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._status()
         if path == "/api/integration/health":
             return self._integration_health()
+        if path == "/api/integration/agent/source":
+            return self._integration_agent_source()
         if path == _TUNNEL_SYNC_PATH:
             return self._tunnel_config_sync()
         if path.startswith("/api/admin/tunnels/") and path.endswith("/config"):
@@ -5165,12 +5178,6 @@ class Handler(BaseHTTPRequestHandler):
                     tunnel_agents = (
                         (snapshot.get("tunnels") or {}).get("agents", [])
                     )
-                    if enabled and not tunnel_agents:
-                        raise IntegrationError(
-                            400,
-                            "integration_no_agent",
-                            "integration: select at least one tunnel agent",
-                        )
                     known = {item["id"] for item in tunnel_agents}
                     agents: list[str] = []
                     for value in raw_agents:
@@ -5181,11 +5188,11 @@ class Handler(BaseHTTPRequestHandler):
                                 "integration: invalid agent ID",
                             )
                         value = value.strip()
-                        if value not in known:
+                        if not _INTEGRATION_AGENT_ID_RE.match(value):
                             raise IntegrationError(
                                 400,
-                                "integration_unknown_agent",
-                                f"integration: unknown tunnel agent: {value}",
+                                "integration_invalid",
+                                f"integration: invalid agent ID: {value}",
                             )
                         if value not in agents:
                             agents.append(value)
@@ -5202,7 +5209,55 @@ class Handler(BaseHTTPRequestHandler):
                             "integration_no_token",
                             "integration: generate a token first",
                         )
-                    stored = self.gw.settings.set_integration(enabled, agents)
+                    # Enabling may name agents that do not exist yet (for
+                    # example gshost): create them exactly like
+                    # tunnel_agent_add, with a fresh pending enrollment.
+                    missing = [item for item in agents if item not in known]
+                    created_agents: list[str] = []
+                    if enabled and missing:
+                        tunnels = snapshot.get("tunnels")
+                        tunnels = (
+                            copy.deepcopy(tunnels)
+                            if isinstance(tunnels, dict)
+                            else settings_store.default_tunnels()
+                        )
+                        try:
+                            for agent_id in missing:
+                                self._integration_new_agent(
+                                    tunnels, agent_id, agent_id
+                                )
+                                created_agents.append(agent_id)
+                            new_data = self.gw.settings.prepare_tunnels(tunnels)
+                            new_data["integration"] = {
+                                **settings_store.default_integration(),
+                                **current,
+                                "configured": True,
+                                "enabled": enabled,
+                                "agents": agents,
+                            }
+                            checked = settings_store.validate_state(new_data)
+                            self.gw.apply_settings(checked)
+                            stored = checked["integration"]
+                        except settings_store.SettingsError as exc:
+                            raise IntegrationError(
+                                400, "integration_invalid", str(exc)
+                            ) from exc
+                        except tunnel_mod.TunnelError as exc:
+                            raise IntegrationError(
+                                503,
+                                "apply_failed",
+                                f"failed to generate WireGuard keys: {exc}",
+                                field="wireguard",
+                            ) from exc
+                        except (gateway.FirewallError, OSError) as exc:
+                            raise IntegrationError(
+                                503,
+                                "apply_failed",
+                                f"failed to apply the firewall settings: {exc}",
+                                field="tunnels",
+                            ) from exc
+                    else:
+                        stored = self.gw.settings.set_integration(enabled, agents)
                     self._audit(
                         "admin_integration_updated",
                         user=session.user,
@@ -5210,6 +5265,7 @@ class Handler(BaseHTTPRequestHandler):
                         target="integration",
                         enabled=bool(stored.get("enabled")),
                         agents=",".join(stored.get("agents") or []),
+                        created_agents=",".join(created_agents),
                         token_present=bool(stored.get("token_hash")),
                     )
             except IntegrationError as exc:
@@ -6583,6 +6639,242 @@ class Handler(BaseHTTPRequestHandler):
             "agents": sorted(self._integration_allowed_agents()),
         })
 
+    def _integration_agent_source(self) -> None:
+        if not self._integration_authorize():
+            return
+        directory = _tunnel_agent_bundle_dir()
+        files: dict[str, str] = {}
+        try:
+            if not directory:
+                raise OSError("the tunnel-agent directory is missing")
+            for name in ("Dockerfile", "agent.py"):
+                path = os.path.join(directory, name)
+                with open(path, "r", encoding="utf-8") as fh:
+                    files[name] = fh.read()
+        except (OSError, UnicodeError):
+            self._integration_error(
+                503,
+                "agent_source_unavailable",
+                "the tunnel agent source is unavailable",
+            )
+            return
+        self._json(200, {
+            "ok": True,
+            "files": files,
+            "sha256": _canonical_sha256(files),
+        })
+
+    def _integration_agent_ensure(self) -> None:
+        if not self._integration_authorize():
+            return
+        data = self._integration_read_json()
+        if data is None:
+            return
+        try:
+            agent_id = self._integration_agent_id(data.get("agent_id"))
+            reenroll = data.get("reenroll", False)
+            if not isinstance(reenroll, bool):
+                raise IntegrationError(
+                    400, "bad_request", "reenroll must be true or false"
+                )
+            label = data.get("label")
+            if label is not None and not isinstance(label, str):
+                raise IntegrationError(
+                    400, "bad_request", "label must be a string"
+                )
+            with self.gw.admin_lock:
+                result = self._integration_agent_ensure_locked(
+                    agent_id, label, reenroll
+                )
+        except IntegrationError as exc:
+            self._integration_error(
+                exc.status, exc.code, str(exc), **exc.extra
+            )
+            return
+        except settings_store.SettingsError as exc:
+            self._integration_error(
+                400,
+                "validation_error",
+                str(exc),
+                field=_tunnel_error_field(str(exc)),
+            )
+            return
+        except tunnel_mod.TunnelError as exc:
+            self._integration_error(
+                503,
+                "apply_failed",
+                f"failed to generate WireGuard keys: {exc}",
+                field="wireguard",
+            )
+            return
+        except (gateway.FirewallError, OSError) as exc:
+            self._integration_error(
+                503,
+                "apply_failed",
+                f"failed to apply the firewall settings: {exc}",
+                field="tunnels",
+            )
+            return
+        self._json(200, result)
+
+    def _integration_new_agent(
+        self, tunnels: dict, agent_id: str, label: str
+    ) -> str:
+        """Create a pending-enrollment agent like tunnel_agent_add; returns
+        its plaintext enrollment token (stored only as a hash)."""
+        if not (tunnels.get("server_private_key")
+                and tunnels.get("server_public_key")):
+            server = self.gw.tunnels.generate_keys()
+            tunnels["server_private_key"] = server["private_key"]
+            tunnels["server_public_key"] = server["public_key"]
+        used = {item["address"] for item in tunnels["agents"]}
+        address = ""
+        for offset in range(2, 255):
+            candidate = str(
+                settings_store.TUNNEL_SUBNET.network_address + offset
+            )
+            if candidate not in used:
+                address = candidate
+                break
+        if not address:
+            raise IntegrationError(
+                400, "integration_invalid", "tunnel: no free agent address"
+            )
+        token = secrets.token_urlsafe(32)
+        tunnels["agents"].append({
+            "id": agent_id,
+            "label": label,
+            "address": address,
+            "public_key": None,
+            **self._tunnel_enrollment(token),
+            "enabled": True,
+            "services": [],
+        })
+        return token
+
+    def _integration_reset_agent_enrollment(self, agent: dict) -> str:
+        """Issue a fresh enrollment token; drop legacy keys and peer state."""
+        for name in ("private_key", "token"):
+            agent.pop(name, None)
+        token = secrets.token_urlsafe(32)
+        agent.update({
+            "public_key": None,
+            "preshared_key": "",
+            "sync_token_hash": "",
+            **self._tunnel_enrollment(token),
+        })
+        return token
+
+    def _integration_prepare_apply_tunnels(self, tunnels: dict) -> dict:
+        try:
+            new_data = self.gw.settings.prepare_tunnels(tunnels)
+            self.gw.apply_settings(new_data)
+            return new_data
+        except settings_store.SettingsError as exc:
+            raise IntegrationError(
+                400,
+                "validation_error",
+                str(exc),
+                field=_tunnel_error_field(str(exc)),
+            ) from exc
+        except tunnel_mod.TunnelError as exc:
+            raise IntegrationError(
+                503,
+                "apply_failed",
+                f"failed to generate WireGuard keys: {exc}",
+                field="wireguard",
+            ) from exc
+        except (gateway.FirewallError, OSError) as exc:
+            raise IntegrationError(
+                503,
+                "apply_failed",
+                f"failed to apply the firewall settings: {exc}",
+                field="tunnels",
+            ) from exc
+
+    def _integration_agent_ensure_locked(
+        self, agent_id: str, label, reenroll: bool
+    ) -> dict:
+        snapshot = self.gw.settings.snapshot()
+        if snapshot.get("error"):
+            raise IntegrationError(
+                503,
+                "settings_invalid",
+                f"the settings file is invalid: {snapshot['error']}",
+            )
+        tunnels = snapshot.get("tunnels")
+        tunnels = (
+            copy.deepcopy(tunnels)
+            if isinstance(tunnels, dict)
+            else settings_store.default_tunnels()
+        )
+        agent = next(
+            (item for item in tunnels["agents"] if item["id"] == agent_id),
+            None,
+        )
+        created = False
+        reenrolled = False
+        if agent is None:
+            create_label = (
+                label.strip() if isinstance(label, str) and label.strip()
+                else agent_id
+            )
+            token = self._integration_new_agent(
+                tunnels, agent_id, create_label
+            )
+            created = True
+        else:
+            state = settings_store.tunnel_enrollment_state(agent)
+            if state == "enrolled":
+                if not reenroll:
+                    return {
+                        "ok": True,
+                        "agent_id": agent_id,
+                        "enrolled": True,
+                    }
+                token = self._integration_reset_agent_enrollment(agent)
+                reenrolled = True
+            else:
+                token = self._integration_reset_agent_enrollment(agent)
+        new_data = self._integration_prepare_apply_tunnels(tunnels)
+        saved_agent = next(
+            (
+                item for item in new_data["tunnels"]["agents"]
+                if item["id"] == agent_id
+            ),
+            None,
+        )
+        if saved_agent is None:
+            raise IntegrationError(
+                503,
+                "apply_failed",
+                "the saved agent was not found after applying the settings",
+            )
+        config, count = self._tunnel_agent_config(
+            saved_agent, new_data["tunnels"], token
+        )
+        digest = _canonical_sha256(config)
+        if created:
+            event = "integration_agent_created"
+        elif reenrolled:
+            event = "integration_agent_reenrolled"
+        else:
+            event = "integration_agent_enroll_issued"
+        self._audit(
+            event,
+            user="integration",
+            target=agent_id,
+            agent_id=agent_id,
+            services=count,
+        )
+        return {
+            "ok": True,
+            "agent_id": agent_id,
+            "enrolled": False,
+            "config": config,
+            "config_sha256": digest,
+        }
+
     def _integration_tunnel_service_put(self) -> None:
         if not self._integration_authorize():
             return
@@ -7306,6 +7598,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._admin_config_reset()
         if path == "/api/admin/update":
             return self._admin_update_action()
+        if path == "/api/integration/agent/ensure":
+            return self._integration_agent_ensure()
         if path.startswith("/api/gate/"):
             return self._gate_api(path)
         self._discard_body()

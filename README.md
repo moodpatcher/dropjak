@@ -177,13 +177,38 @@ create one under **Proxy and tunnels** first.
 
 The token is a Bearer secret: call the API over HTTPS (through Caddy), or
 from loopback/LAN; with `HV_WAN_HTTPS_ONLY=1` the plain-HTTP WAN port refuses
-`/api/integration/*`. The endpoints are `GET /api/integration/health`
-(which returns `{ok, version, agents}` with the effective allowed agent IDs),
-`PUT`/`DELETE /api/integration/tunnel-service` and
-`PUT`/`DELETE /api/integration/rule`. The token can only manage the selected
-agents' services and service rules referencing them; agent lifecycle,
-enrollment and other rules are unavailable. Every change is audited with an
-`integration_*` (or `admin_integration_*`) event.
+`/api/integration/*`. The token can only manage the selected agent IDs and
+their services/rules; other agents, arbitrary agent deletion and other rules
+remain unavailable.
+
+The integration can also provision its own tunnel agent. In the Integration
+card, type a not-yet-existing agent ID (pattern
+`[a-z0-9][a-z0-9_-]{0,31}`, e.g. `gshost`) into **New agent ID**; saving with
+the integration enabled creates it like **New agent** would (free
+`10.77.0.x` address, server WireGuard keys, pending enrollment). The Bearer
+endpoints are:
+
+- `GET /api/integration/health` → `{ok, version, agents}` with the effective
+  allowed agent IDs.
+- `POST /api/integration/agent/ensure` — body
+  `{"agent_id": "gshost", "label": "gshost", "reenroll": false}`. Creates a
+  missing agent, issues a fresh 30-minute enrollment token for an unenrolled
+  (pending/expired/legacy) agent, returns `{ok, agent_id, enrolled: false,
+  config, config_sha256}`; an enrolled agent with `reenroll: false` returns
+  `{ok, agent_id, enrolled: true}` without config, and `reenroll: true`
+  resets its peer state and issues a new config/token. The plaintext
+  enrollment token is only in the returned agent config; only its hash is
+  stored. `config_sha256` is the SHA-256 of the canonical JSON
+  (`sort_keys=True, separators=(",", ":"), ensure_ascii=False`).
+- `GET /api/integration/agent/source` → `{ok, files: {"Dockerfile": "...",
+  "agent.py": "..."}, sha256}` with the bundled tunnel-agent source and the
+  canonical-JSON SHA-256 of the files map (503 `agent_source_unavailable` if
+  missing).
+- `PUT`/`DELETE /api/integration/tunnel-service` and
+  `PUT`/`DELETE /api/integration/rule` as before.
+
+Every change is audited with an `integration_*` (or `admin_integration_*`)
+event, without the token.
 
 Backward compatibility: while the integration has never been saved in the
 admin UI, environment variables still act as a fallback:
@@ -193,8 +218,10 @@ HV_INTEGRATION_TOKEN=<openssl rand -hex 32>
 HV_INTEGRATION_AGENT=gshost
 ```
 
-Once saved in the UI, the UI settings are authoritative; removing a token
-disables the integration instead of falling back to `.env`.
+With the environment fallback, an agent listed in `HV_INTEGRATION_AGENT` that
+does not exist yet is created by `POST /api/integration/agent/ensure`. Once
+saved in the UI, the UI settings are authoritative; removing a token disables
+the integration instead of falling back to `.env`.
 
 Configuration reference, operations, security notes and the changelog live in
 [DOKUMENTACIO.md](DOKUMENTACIO.md).
