@@ -131,6 +131,7 @@ case "$1" in
   version) echo 27.0.0 ;;
   image) echo {IMAGE_ID} ;;
   images) for tag in ${{STUB_TAGS:-}}; do echo "$tag"; done ;;
+  volume) echo "${{STUB_STATE_VOLUME:-}}" ;;
 esac
 exit 0
 """
@@ -320,6 +321,56 @@ class UpdateManifestTests(unittest.TestCase):
         self.assertEqual(rmis, ["rmi dropjak:pre-update-20261001-101010"])
         self.assertIn("restore.sh", result.stdout)
 
+
+    def test_tar_exit_one_keeps_the_state_backup(self) -> None:
+        self.skip_if_host_state()
+        state = self.dir / "state"
+        state.mkdir()
+        (state / "drops.jsonl").write_text("{}\n", encoding="utf-8")
+        tar = self.bin / "tar"
+        tar.write_text(
+            "#!/bin/bash\n"
+            "out=''; prev=''\n"
+            "for a in \"$@\"; do [ \"$prev\" = '-czf' ] && out=\"$a\"; prev=\"$a\"; done\n"
+            "printf 'archive' > \"$out\"\n"
+            "case \"$out\" in *dropjak-state*) echo 'tar: ./drops.jsonl: file changed as we read it' >&2; exit 1;; esac\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        os.chmod(tar, 0o755)
+        result = self.run_update(
+            "--backup-only", "--yes", fake_root=True,
+            env={"STUB_STATE_VOLUME": str(state)},
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("changed while reading", result.stderr)
+        values = read_manifest(self.manifests()[0])
+        self.assertTrue(
+            (self.backups / values["docker_state_backup"]).is_file()
+        )
+
+    def test_tar_fatal_error_fails_the_backup(self) -> None:
+        self.skip_if_host_state()
+        state = self.dir / "state"
+        state.mkdir()
+        (state / "panel.sqlite").write_text("x", encoding="utf-8")
+        tar = self.bin / "tar"
+        tar.write_text(
+            "#!/bin/bash\n"
+            "out=''; prev=''\n"
+            "for a in \"$@\"; do [ \"$prev\" = '-czf' ] && out=\"$a\"; prev=\"$a\"; done\n"
+            "printf 'partial' > \"$out\"\n"
+            "case \"$out\" in *dropjak-state*) exit 2;; esac\n"
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        os.chmod(tar, 0o755)
+        result = self.run_update(
+            "--backup-only", "--yes", fake_root=True,
+            env={"STUB_STATE_VOLUME": str(state)},
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("backup failed", result.stderr)
 
     def test_deploy_dry_run_prints_the_careful_rebuild(self) -> None:
         result = self.run_update("--dry-run", "--deploy", "--yes")

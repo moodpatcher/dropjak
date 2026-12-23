@@ -366,8 +366,19 @@ backup_state() {
     return 0
   fi
 
-  tar -czf "$destination" -C "$source" . \
-    || die "backup failed: $destination"
+  local rc=0
+  tar -czf "$destination" -C "$source" . || rc=$?
+  if [[ $rc -ne 0 ]]; then
+    # GNU tar exits 1 ("some files differ") when an actively written file
+    # such as drops.jsonl changes while it is read; the archive is still
+    # written and valid. Only treat it as a failure if nothing was created.
+    if [[ $rc -eq 1 && -s "$destination" ]]; then
+      warn "$label state backup: some files changed while reading (tar exit $rc); archive kept: $destination"
+    else
+      rm -f -- "$destination"
+      die "backup failed: $destination"
+    fi
+  fi
   chmod 600 -- "$destination" \
     || die "cannot set mode 0600 on $destination"
   info "$label state backup: $destination"
