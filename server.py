@@ -5198,11 +5198,9 @@ class Handler(BaseHTTPRequestHandler):
                             agents.append(value)
                     current = snapshot.get("integration") or {}
                     if enabled and not agents:
-                        raise IntegrationError(
-                            400,
-                            "integration_no_agent",
-                            "integration: select at least one tunnel agent",
-                        )
+                        # No agent selected or supplied: use the default
+                        # gshost agent ID (created below if it does not exist).
+                        agents = ["gshost"]
                     if enabled and not str(current.get("token_hash") or ""):
                         raise IntegrationError(
                             400,
@@ -6567,6 +6565,23 @@ class Handler(BaseHTTPRequestHandler):
             return cached
         return self._integration_config()["agents"]
 
+    def _integration_ensure_agent_id(self, value) -> str:
+        """Agent ID of the ensure request; defaults to the sole allowed one."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            allowed = self._integration_allowed_agents()
+            if len(allowed) == 1:
+                return next(iter(allowed))
+            if not allowed:
+                raise IntegrationError(
+                    503,
+                    "agent_unconfigured",
+                    "no tunnel agent is allowed for the integration",
+                )
+            raise IntegrationError(
+                400, "bad_request", "agent_id is required"
+            )
+        return self._integration_agent_id(value)
+
     def _integration_check_service_refs(self, refs) -> None:
         """Refuse service references outside the configured agent scope."""
         allowed = self._integration_allowed_agents()
@@ -6671,7 +6686,7 @@ class Handler(BaseHTTPRequestHandler):
         if data is None:
             return
         try:
-            agent_id = self._integration_agent_id(data.get("agent_id"))
+            agent_id = self._integration_ensure_agent_id(data.get("agent_id"))
             reenroll = data.get("reenroll", False)
             if not isinstance(reenroll, bool):
                 raise IntegrationError(

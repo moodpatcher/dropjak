@@ -882,15 +882,6 @@ class IntegrationApiTests(unittest.TestCase):
         self.assertEqual(status, 200, body)
         token = json.loads(body)["token"]
 
-        # Enabled requires at least one selected or new agent ID.
-        status, _, body = self.admin_post(
-            "/api/admin/settings",
-            {"action": "integration_settings", "enabled": True, "agents": []},
-            cookie,
-        )
-        self.assertEqual(status, 400, body)
-        self.assertEqual(json.loads(body)["code"], "integration_no_agent")
-
         # Invalid agent IDs and invalid payloads are rejected.
         for bad in (["Bad ID"], ["UPPER"], ["-bad"], ["x" * 33]):
             status, _, body = self.admin_post(
@@ -923,6 +914,61 @@ class IntegrationApiTests(unittest.TestCase):
             headers={"Authorization": f"Bearer {token}"},
         )
         self.assertEqual(status, 503)
+
+    def test_admin_integration_enables_without_agent_uses_gshost(self) -> None:
+        self.seed([])
+        cookie = self.admin_login()
+        status, _, body = self.admin_post(
+            "/api/admin/settings",
+            {"action": "integration_token_rotate"}, cookie,
+        )
+        self.assertEqual(status, 200, body)
+        token = json.loads(body)["token"]
+
+        # No agents selected and the agents key omitted: the default gshost
+        # agent is created and stored.
+        status, _, body = self.admin_post(
+            "/api/admin/settings",
+            {"action": "integration_settings", "enabled": True},
+            cookie,
+        )
+        self.assertEqual(status, 200, body)
+        state = json.loads(body)
+        self.assertEqual(
+            state["settings"]["integration"]["agents"], ["gshost"]
+        )
+        self.assertTrue(state["settings"]["integration"]["enabled"])
+        rows = state["tunnels"]["agents"]
+        self.assertEqual([row["id"] for row in rows], ["gshost"])
+        self.assertEqual(rows[0]["address"], "10.77.0.2")
+        self.assertEqual(rows[0]["enrollment"], "pending")
+        self.assertEqual(rows[0]["services"], [])
+        text = json.dumps(state)
+        self.assertNotIn(token, text)
+        self.assertNotIn("token_hash", text)
+        self.assertTrue(any(
+            row.get("created_agents") == "gshost"
+            for row in self.audit_events()
+            if row["event"] == "admin_integration_updated"
+        ))
+
+        # Explicit empty list behaves the same way.
+        self.gw.settings.reset()
+        self.seed([])
+        status, _, body = self.admin_post(
+            "/api/admin/settings",
+            {"action": "integration_token_rotate"}, cookie,
+        )
+        self.assertEqual(status, 200, body)
+        status, _, body = self.admin_post(
+            "/api/admin/settings",
+            {"action": "integration_settings", "enabled": True, "agents": []},
+            cookie,
+        )
+        self.assertEqual(status, 200, body)
+        self.assertEqual(
+            json.loads(body)["settings"]["integration"]["agents"], ["gshost"]
+        )
 
     def test_admin_integration_auto_creates_missing_agents(self) -> None:
         self.seed([])
@@ -1122,6 +1168,40 @@ class IntegrationApiTests(unittest.TestCase):
             for secret in (token1, token2, token3, hash1):
                 self.assertNotIn(secret, audit_text)
 
+    def test_integration_agent_ensure_defaults_to_single_allowed(self) -> None:
+        self.seed([])
+        env_token = "env-default-" + "d" * 32
+        with mock.patch.object(gateway, "INTEGRATION_TOKEN", env_token), \
+                mock.patch.object(
+                    gateway, "INTEGRATION_AGENTS", frozenset({"gshost"})
+                ):
+            status, _, body = self.call(
+                "POST", "/api/integration/agent/ensure",
+                {"label": "gshost"},
+                headers={"Authorization": f"Bearer {env_token}"},
+            )
+            self.assertEqual(status, 200, body)
+            result = json.loads(body)
+            self.assertEqual(result["agent_id"], "gshost")
+            self.assertFalse(result["enrolled"])
+            self.assertEqual(result["config"]["agent"]["id"], "gshost")
+            self.assertEqual(
+                [row["id"] for row in
+                 self.gw.settings.snapshot()["tunnels"]["agents"]],
+                ["gshost"],
+            )
+
+            # With two allowed agents the missing ID is ambiguous.
+            with mock.patch.object(
+                gateway, "INTEGRATION_AGENTS", frozenset({"gshost", "other"})
+            ):
+                status, _, body = self.call(
+                    "POST", "/api/integration/agent/ensure", {},
+                    headers={"Authorization": f"Bearer {env_token}"},
+                )
+                self.assertEqual(status, 400, body)
+                self.assertEqual(json.loads(body)["code"], "bad_request")
+
     def test_integration_agent_ensure_converts_legacy_agent(self) -> None:
         self.seed([agent("gshost", services=[service("srv-1")])])
         env_token = "env-legacy-" + "l" * 32
@@ -1235,11 +1315,6 @@ class IntegrationUiStaticTests(unittest.TestCase):
             "action: 'integration_token_revoke'",
             "id: 'integration-enabled'",
             "id: 'integration-token-reveal'",
-            "id: 'integration-new-agent'",
-            "name: 'integration_new_agent'",
-            "placeholder: 'gshost'",
-            "pattern: '[a-z0-9][a-z0-9_-]{0,31}'",
-            "Új agent ID",
             "integration_agent_created",
             "integration_agent_enroll_issued",
             "integration_agent_reenrolled",
@@ -1255,6 +1330,11 @@ class IntegrationUiStaticTests(unittest.TestCase):
             "admin_integration_token_revoked",
         ):
             self.assertIn(needle, src, needle)
+        # No manual agent ID input is required: enabling without a selection
+        # defaults to gshost on the server.
+        self.assertNotIn("integration-new-agent", src)
+        self.assertNotIn("integration_new_agent", src)
+        self.assertNotIn("integration-new-agent", src)
         # The generated token is kept only in a JS variable, never in storage.
         self.assertNotIn("localStorage.setItem('integration", src)
         self.assertNotIn("sessionStorage.setItem('integration", src)
@@ -1277,15 +1357,12 @@ class IntegrationUiStaticTests(unittest.TestCase):
             "Integráció engedélyezése",
             "Friss integrációs token:",
             "Ez a token csak most látható. Másold ki, és itt add meg a külső szolgáltatásban; később már nem jeleníthető meg.",
-            "Nincs még alagút-ügynök. Előbb a Proxy és alagutak fülön hozz létre egyet.",
+            "Nincs még alagút-ügynök. Az integráció engedélyezésekor a Dropjak létrehozza a gshost ügynököt; a Proxy és alagutak fülön külön is létrehozhatsz egyet.",
             "A .env-ben beállított token aktív. Az itt mentett beállítások felülírják.",
             "Előbb válassz ki legalább egy alagút-ügynököt.",
             "Előbb generálj integrációs tokent.",
             "Ismeretlen alagút-ügynök.",
             "Érvénytelen integrációs beállítás.",
-            "Új agent ID",
-            "A még nem létező agent ID-t itt adhatod meg; mentéskor a Dropjak létrehozza. Több ID vesszővel is megadható.",
-            "Érvénytelen agent ID: ",
         ]
         for key in keys:
             self.assertIn(f"'{key}':", en, f"missing EN translation: {key}")

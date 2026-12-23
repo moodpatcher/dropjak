@@ -181,17 +181,20 @@ from loopback/LAN; with `HV_WAN_HTTPS_ONLY=1` the plain-HTTP WAN port refuses
 their services/rules; other agents, arbitrary agent deletion and other rules
 remain unavailable.
 
-The integration can also provision its own tunnel agent. In the Integration
-card, type a not-yet-existing agent ID (pattern
-`[a-z0-9][a-z0-9_-]{0,31}`, e.g. `gshost`) into **New agent ID**; saving with
-the integration enabled creates it like **New agent** would (free
-`10.77.0.x` address, server WireGuard keys, pending enrollment). The Bearer
-endpoints are:
+The integration provisions its own tunnel agent: selecting agents in the
+Integration card is optional. When the integration is enabled without any
+selected agent (or the settings payload omits/empties `agents`), Dropjak
+uses the default `gshost` agent ID and creates it like **New agent** would
+(free `10.77.0.x` address, server WireGuard keys, pending enrollment).
+Existing agents can still be selected explicitly and are left untouched.
+The Bearer endpoints are:
 
 - `GET /api/integration/health` → `{ok, version, agents}` with the effective
   allowed agent IDs.
 - `POST /api/integration/agent/ensure` — body
-  `{"agent_id": "gshost", "label": "gshost", "reenroll": false}`. Creates a
+  `{"agent_id": "gshost", "label": "gshost", "reenroll": false}`; `agent_id`
+  may be omitted when exactly one agent is allowed (for example the default
+  `gshost`), and the scope still applies. Creates a
   missing agent, issues a fresh 30-minute enrollment token for an unenrolled
   (pending/expired/legacy) agent, returns `{ok, agent_id, enrolled: false,
   config, config_sha256}`; an enrolled agent with `reenroll: false` returns

@@ -4421,6 +4421,7 @@ const I18N = {
     'Token visszavonása': 'Revoke token',
     'Engedélyezett ügynökök': 'Allowed agents',
     'Nincs még alagút-ügynök. Előbb a Proxy és alagutak fülön hozz létre egyet.': 'There is no tunnel agent yet. Create one on the Proxy and tunnels tab first.',
+    'Nincs még alagút-ügynök. Az integráció engedélyezésekor a Dropjak létrehozza a gshost ügynököt; a Proxy és alagutak fülön külön is létrehozhatsz egyet.': 'There is no tunnel agent yet. Enabling the integration makes Dropjak create the gshost agent; you can also create one on the Proxy and tunnels tab.',
     'Ugrás a Proxy és alagutak fülre': 'Go to the Proxy and tunnels tab',
     'Integráció engedélyezése': 'Enable integration',
     'Generálj tokent az engedélyezéshez.': 'Generate a token to enable it.',
@@ -5580,6 +5581,7 @@ const I18N = {
     'Token visszavonása': 'Token widerrufen',
     'Engedélyezett ügynökök': 'Erlaubte Agenten',
     'Nincs még alagút-ügynök. Előbb a Proxy és alagutak fülön hozz létre egyet.': 'Es gibt noch keinen Tunnel-Agenten. Erstelle zuerst einen im Tab Proxy und Tunnel.',
+    'Nincs még alagút-ügynök. Az integráció engedélyezésekor a Dropjak létrehozza a gshost ügynököt; a Proxy és alagutak fülön külön is létrehozhatsz egyet.': 'Es gibt noch keinen Tunnel-Agenten. Beim Aktivieren der Integration erstellt Dropjak den Agenten gshost; du kannst auch im Tab Proxy und Tunnel einen anlegen.',
     'Ugrás a Proxy és alagutak fülre': 'Zum Tab Proxy und Tunnel wechseln',
     'Integráció engedélyezése': 'Integration aktivieren',
     'Generálj tokent az engedélyezéshez.': 'Erzeuge ein Token zum Aktivieren.',
@@ -11716,9 +11718,6 @@ function renderIntegrationSection(settings) {
   const selectedAgents = new Set(
     Array.isArray(integration.agents) ? integration.agents : []
   );
-  const missingAgents = Array.from(selectedAgents).filter(
-    id => !allAgents.some(agent => agent.id === id)
-  );
   const hasToken = !!integration.has_token;
   const section = el('div', { class: 'admin-form', id: 'integration-section' });
   section.append(el('h3', { text: tr('Integráció') }));
@@ -11785,7 +11784,7 @@ function renderIntegrationSection(settings) {
   if (!allAgents.length) {
     section.append(el('div', { class: 'empty-box' },
       el('span', {
-        text: tr('Nincs még alagút-ügynök. Előbb a Proxy és alagutak fülön hozz létre egyet.')
+        text: tr('Nincs még alagút-ügynök. Az integráció engedélyezésekor a Dropjak létrehozza a gshost ügynököt; a Proxy és alagutak fülön külön is létrehozhatsz egyet.')
       }),
       el('div', { class: 'form-actions' },
         el('button', {
@@ -11818,20 +11817,6 @@ function renderIntegrationSection(settings) {
     ));
   }
 
-  const newAgentInput = el('input', {
-    type: 'text', id: 'integration-new-agent', name: 'integration_new_agent',
-    maxlength: 32, pattern: '[a-z0-9][a-z0-9_-]{0,31}', placeholder: 'gshost',
-    value: missingAgents.join(', '), autocomplete: 'off'
-  });
-  section.append(el('div', { class: 'field' },
-    el('label', { for: 'integration-new-agent', text: tr('Új agent ID') }),
-    newAgentInput,
-    el('p', {
-      class: 'port-hint',
-      text: tr('A még nem létező agent ID-t itt adhatod meg; mentéskor a Dropjak létrehozza. Több ID vesszővel is megadható.')
-    })
-  ));
-
   const canEnable = hasToken;
   const enabledBox = el('input', {
     type: 'checkbox', id: 'integration-enabled', name: 'integration_enabled',
@@ -11852,27 +11837,10 @@ function renderIntegrationSection(settings) {
     el('button', {
       type: 'button', class: 'small',
       disabled: enabledBox.checked && !canEnable,
-      onclick: () => {
-        const raw = newAgentInput.value.trim();
-        const extra = raw ? raw.split(/[\s,]+/).filter(Boolean) : [];
-        const invalid = extra.find(
-          id => !/^[a-z0-9][a-z0-9_-]{0,31}$/.test(id)
-        );
-        if (invalid) {
-          adminFlash = {
-            text: tr('Érvénytelen agent ID: ') + invalid, kind: 'err'
-          };
-          renderAdminPanel();
-          return;
-        }
-        const chosen = agentBoxes
-          .filter(box => box.checked)
-          .map(box => box.value);
-        saveIntegrationSettings(
-          enabledBox.checked,
-          Array.from(new Set([...chosen, ...extra]))
-        );
-      }
+      onclick: () => saveIntegrationSettings(
+        enabledBox.checked,
+        agentBoxes.filter(box => box.checked).map(box => box.value)
+      )
     }, tr('Mentés'))
   ));
   return section;

@@ -1220,13 +1220,13 @@ environment lives in `/etc/dropjak/update-agent.env`; its timer is
 
 ### 11. Testing
 #### 11.1. Local unit and API tests
-The full suite in the 3.29.0 local working directory is **1407 tests**, all OK. Running it in the repository's usual way:
+The full suite in the 3.29.0 local working directory is **1409 tests**, all OK. Running it in the repository's usual way:
 
 ```bash
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-The result of the 2026-12-22 run: 1407 tests OK. The 2026-10-23 run was 985 tests OK (119 s). The syntax check of the portal's inline JavaScript (`node --check`) is also OK.
+The result of the 2026-12-22 run: 1409 tests OK. The 2026-10-23 run was 985 tests OK (119 s). The syntax check of the portal's inline JavaScript (`node --check`) is also OK.
 
 The 3.25.x test groups cover the host update agent (check and update requests, pull/build order, rollback, stale and unknown requests, symlinked status directory), the status parser and derived flags (`test_update_agent`, `test_update_status`), the admin update API (auth, step-up, queued-update precedence) and the update-tab UI wiring and translations. The new test groups of 3.24.0: the multi-port schema and per-index pairing of lists/ranges (`test_tunnels`, `test_tunnel_ui`), mapping expansion and `both` merging (`test_tunnels`, `test_tunnel_agent`), resolution of service rules, their collection membership and fail-closed behavior (`test_gateway`, `test_tunnels`), atomic rewrite and audit of direct `users`/`groups` assignment (`test_tunnels`), lifecycle limits of the referenced service/agent (`test_tunnels`), WAN-only pre-auth rules of public port services and their absence in private/domain/disabled cases (`test_tunnels`), validation of domain services, automatic internal port allocation in the 41000–60999 range and its collision handling (`test_tunnels`), domain target resolution, public/private `/api/proxy/auth` behavior and domain-rule lifecycle limits (`test_tunnels`), as well as the single-network home agent installer and containment check (`test_tunnel_agent`). The admin protection of the service availability test, rejection of unknown/disabled targets, TCP success/rejection/timeout and UDP silence/ICMP cases, the four-mapping limit and concurrency, and the secret-free audit are covered by `test_tunnels`; the single-form panel and the markers of the Test button are covered by `test_tunnel_ui`. Allowing disabling of the referenced service/agent, fail-closed access and session revocation, as well as admin protection, read-only nature and `last_sync` calculation of `GET /api/admin/tunnels/status`, are checked by `test_tunnels`; the status refresh button, the active/disabled pill and the inline error markers are checked by `test_tunnel_ui`.
 
@@ -1260,7 +1260,7 @@ Test files and counts:
 | `tests/test_propagation_multi.py` | 7 | Multiple selection, partial revocation, directions. |
 | `tests/test_proxy_redirect.py` | 7 | HTTP → HTTPS and portal redirect. |
 | `tests/test_tunnel_ui.py` | 11 | Multi-port editor, client-side validation, service rule UI, domain-mode service in the selector, Test button and single-form agent panel, status refresh button/active pill/inline error, HU/EN/DE. |
-| `tests/test_integration_api.py` | 18 | Bearer-token integration API: health (with effective agents), agent/service scope, tunnel-service upsert/delete with idempotency and referenced 409, service-rule upsert with direct assignments, idempotent rule delete, unknown user/service, audit secrecy; admin UI token generation/rotation/revocation, SHA-256 hash auth, UI agent scope, env fallback, state/audit secret-free checks and UI/i18n wiring; agent ensure create/enroll/re-enroll and legacy conversion, auto-creation from integration settings, bundled agent source endpoint. |
+| `tests/test_integration_api.py` | 20 | Bearer-token integration API: health (with effective agents), agent/service scope, tunnel-service upsert/delete with idempotency and referenced 409, service-rule upsert with direct assignments, idempotent rule delete, unknown user/service, audit secrecy; admin UI token generation/rotation/revocation, SHA-256 hash auth, UI agent scope, env fallback, state/audit secret-free checks and UI/i18n wiring; agent ensure create/enroll/re-enroll and legacy conversion, auto-creation from integration settings, bundled agent source endpoint. |
 | `tests/test_installer.py` | 6 | Installer file list, placeholders, units. |
 | `tests/test_portproxy_netns.py` | 1 | Port proxy network namespace E2E. |
 
@@ -1308,7 +1308,7 @@ The complete, detailed entries are in the [7. Changelog](#valtozasnaplo) section
 | 3.2.1 | 2026-10-21 | Local, not yet deployed: the "hour" unit label for the duration and elimination of the TTL hint repetition. |
 | 3.3.0 | 2026-10-21 | Live: the three fail2ban signals (login, packet count, destination ports) with a fully independent switch; rejection of the 0 threshold and migration of saved 0; removal of the drop master switch; independent ban release. |
 | 3.3.1 | 2026-10-21 | Local, not yet deployed: the shared ban length in the non-switchable "Common settings" group; the reversed key of the validation message; saving an empty/disabled field with the saved value; `login_count`/`drop_count` in the audit; stronger tests. |
-| 3.29.0 | 2026-12-22 | Server-to-server integration API for gshost plus admin UI management and self-provisioning agent: Bearer token scoped to selected tunnel agents; `GET /api/integration/health` (with effective `agents`), `POST /api/integration/agent/ensure` (create/enroll/re-enroll an allowed agent, returns agent config and canonical `config_sha256`), `GET /api/integration/agent/source` (bundled Dockerfile + agent.py and canonical sha256), `PUT/DELETE /api/integration/tunnel-service` (upsert, idempotent delete, 409 on referenced service), `PUT/DELETE /api/integration/rule` (service rule upsert with direct `users`/`groups` replacement when present, idempotent delete). Admin → Settings → Integration card with enable toggle, agent list + new agent ID field (enabling auto-creates missing agents like `tunnel_agent_add`), server-generated token (SHA-256 hash stored, plaintext shown once, fingerprint/date, rotate/revoke), audit events; env `HV_INTEGRATION_TOKEN`/`HV_INTEGRATION_AGENT` fallback until UI configured (ensure provisions missing env-listed agents). Existing validators, `prepare_tunnels`/`apply_settings`, rule refresh, session revocation, audit events and token/helper environment isolation. |
+| 3.29.0 | 2026-12-22 | Server-to-server integration API for gshost plus admin UI management and self-provisioning agent: Bearer token scoped to tunnel agents; `GET /api/integration/health` (with effective `agents`), `POST /api/integration/agent/ensure` (create/enroll/re-enroll an allowed agent; `agent_id` optional when a single agent is allowed; returns agent config and canonical `config_sha256`), `GET /api/integration/agent/source` (bundled Dockerfile + agent.py and canonical sha256), `PUT/DELETE /api/integration/tunnel-service` (upsert, idempotent delete, 409 on referenced service), `PUT/DELETE /api/integration/rule` (service rule upsert with direct `users`/`groups` replacement when present, idempotent delete). Admin → Settings → Integration card with enable toggle, optional agent list (enabling without a selection defaults to `gshost` and auto-creates it like `tunnel_agent_add`), server-generated token (SHA-256 hash stored, plaintext shown once, fingerprint/date, rotate/revoke), audit events; env `HV_INTEGRATION_TOKEN`/`HV_INTEGRATION_AGENT` fallback until UI configured (ensure provisions missing env-listed agents). Existing validators, `prepare_tunnels`/`apply_settings`, rule refresh, session revocation, audit events and token/helper environment isolation. |
 | 3.28.0 | 2026-12-22 | Replace the indigo/cyan theme with a flat Red Hat Satellite/PatternFly-style enterprise UI: square corners everywhere, restrained palette (greys, white, blue accent, Red Hat red, semantic status colours), flat charcoal masthead with red keyline, white admin sidebar with blue active item, flat square buttons/inputs/cards/tables/pills, neutral firewall tokens, dark-mode counterparts and no decorative motion. No backend changes. |
 | 3.27.0 | 2026-12-22 | Modern indigo/cyan theme: mesh gradient background, glass topbar/footer/cards, deep navy admin sidebar with gradient active items, gradient primary buttons, restyled login card, updated drop chart/stat colors. No backend changes. |
 | 3.26.0 | 2026-12-22 | Web UI refresh: refined surfaces, tables, logs and audit summary, firewall/fail2ban cards, responsive spacing, focus states, subtle transitions and reduced-motion support. No backend changes. |
@@ -5576,13 +5576,15 @@ The running version is stored in [`VERSION`](VERSION).
   `HV_INTEGRATION_AGENT` only until the integration is first saved in the UI;
   after that, a disabled or revoked UI integration does not fall back to
   `.env`. The new labels have HU/EN/DE translations and audit labels.
-- **Self-provisioning tunnel agent.** The integration UI can now name agent
-  IDs that do not exist yet: the new **New agent ID** field (pattern
-  `[a-z0-9][a-z0-9_-]{0,31}`, multiple comma-separated IDs accepted) is
-  saved with the integration, and enabling it creates the missing agents
-  like `tunnel_agent_add` (free `10.77.0.x` address, server WireGuard keys if
-  missing, enabled with empty services, pending enrollment with a 30-minute
-  token hash). The same provisioning is available to the Bearer API:
+- **Self-provisioning tunnel agent.** The Integration card does not require
+  an agent ID: its agent checkbox list is optional, and enabling the
+  integration without a selected agent (or with an omitted/empty `agents`
+  field in `integration_settings`) defaults to the `gshost` agent ID and
+  creates it like `tunnel_agent_add` (free `10.77.0.x` address, server
+  WireGuard keys if missing, enabled with empty services, pending enrollment
+  with a 30-minute token hash). Explicitly selected agents (existing or new
+  valid IDs) still work as before and are created when missing. The same
+  provisioning is available to the Bearer API:
   `POST /api/integration/agent/ensure` creates a missing allowed agent,
   issues a fresh enrollment token for a pending/expired/legacy agent
   (dropping legacy keys and old peer state), returns `{ok, agent_id,
@@ -5590,7 +5592,9 @@ The running version is stored in [`VERSION`](VERSION).
   `config.enroll.token`, returns `{ok, agent_id, enrolled: true}` without
   config for an already enrolled agent when `reenroll` is false, and
   re-enrolls it with `reenroll: true`; the token never enters settings,
-  state or the audit log. `GET /api/integration/agent/source` serves the
+  state or the audit log. `agent_id` may be omitted in the ensure request
+  when exactly one agent is allowed (the sole allowed agent is used); the
+  scope applies either way. `GET /api/integration/agent/source` serves the
   bundled `Dockerfile` and `agent.py` (`BASE/tunnel-agent`) with a canonical
   SHA-256 (`json.dumps(..., sort_keys=True, separators=(",", ":"),
   ensure_ascii=False)`); a missing source directory/file is 503
@@ -5608,7 +5612,7 @@ The running version is stored in [`VERSION`](VERSION).
   wiring/translations, agent ensure create/enroll/re-enroll and legacy
   conversion, auto-creation from integration settings and the bundled agent
   source endpoint.
-- Full suite: 1407 tests, all OK.
+- Full suite: 1409 tests, all OK.
 
 ### [3.28.0] - 2026-12-22
 
